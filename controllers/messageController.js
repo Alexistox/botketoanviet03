@@ -81,6 +81,13 @@ const {
 } = require('./broadcastCommands');
 
 const {
+  handleZ0Command,
+  handleZ1Command,
+  handleZ2Command
+} = require('./p2pPriceCommands');
+
+
+const {
   handleQROnCommand,
   handleQROffCommand,
   handlePicOnCommand,
@@ -721,6 +728,21 @@ const handleMessage = async (bot, msg, cache) => {
         else bot.sendMessage(chatId, messages.operatorOnly);
         return;
       }
+
+      // Giá P2P USDT/VND cột mua mức 100tr, bỏ qua thương nhân đầu
+      if (slashFirst === '/z0') {
+        await handleZ0Command(bot, msg);
+        return;
+      }
+      if (slashFirst === '/z1') {
+        await handleZ1Command(bot, msg);
+        return;
+      }
+      if (slashFirst === '/z2') {
+        await handleZ2Command(bot, msg);
+        return;
+      }
+
       
       if (messageText.startsWith('/x ')) {
         // Kiểm tra quyền Operator
