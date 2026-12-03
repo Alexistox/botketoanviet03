@@ -281,6 +281,9 @@ const commandPermissions = {
   '/mysub': 'user',
   '/off': 'user',
   '/report': 'user',
+  '/z0': 'user',
+  '/z1': 'user',
+  '/z2': 'user',
   '结束': 'user'
 };
 

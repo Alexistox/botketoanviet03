@@ -532,6 +532,9 @@ Start - xóa hết lịch sử giao dịch và thẻ để ghi lại từ đầu
 *Lệnh chuyển đổi tiền tệ:*
 /t [số] - Chuyển đổi VND sang USDT (hỗ trợ k, m, tr: /t 1tr, /t 500m, /t 2tr543k)
 /v [số] - Chuyển đổi USDT sang VND (hỗ trợ k, m, tr)
+/z0 - Giá Binance P2P USDT/VND (100tr, bỏ thương nhân đầu; nút Cập nhật lại)
+/z1 - Giá OKX P2P USDT/VND (100tr, bỏ thương nhân đầu; nút Cập nhật lại)
+/z2 - Giá Bybit P2P USDT/VND (100tr, bỏ thương nhân đầu; nút Cập nhật lại)
 /a1 [x]/[y] - Gán tỷ lệ dùng chung mọi nhóm (ví dụ: /a1 2/3)
 /a [số] - Tính số × x/y theo tỷ lệ toàn bot (ví dụ: /a 100)
 /a2 [biến] [giá trị] - Gán biến số toàn bot (ví dụ: /a2 gia 1tr). /a2 xem danh sách, /a2 gia off để xóa
@@ -616,7 +619,7 @@ Phân quyền (tóm tắt):
 - Owner: toàn quyền hệ thống, ví /usdt2, /setowner, /grantsub…
 - Admin: quản trị người dùng, /ad…
 - Operator: giao dịch, broadcast /cs, tỷ giá, thẻ…
-- Member: quy đổi /t /v, biểu thức, xem /help
+- Member: quy đổi /t /v, giá P2P /z0 /z1 /z2, biểu thức, xem /help
 
 ━━━━━━━━━━━━━━━━━━
 1) Lệnh cơ bản
@@ -636,6 +639,7 @@ Phân quyền (tóm tắt):
 2) Quy đổi tiền & biểu thức
 - /t <VND> — VND → USDT (hỗ trợ k, m, tr: /t 1tr, /t 500m, /t 2tr543k)
 - /v <USDT> — USDT → VND
+- /z0 /z1 /z2 — giá P2P Binance/OKX/Bybit (100tr, bỏ thương nhân đầu; nút Cập nhật lại)
 - /a1 <x>/<y> — gán tỷ lệ chung mọi nhóm (vd /a1 2/3)
 - /a <số> — tính số × x/y theo tỷ lệ /a1
 - /a2 <biến> <giá trị> — gán biến toàn bot (vd /a2 gia 1tr)
