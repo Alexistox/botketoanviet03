@@ -584,9 +584,16 @@ const formatTelegramMessage = (jsonData) => {
   }
 
   if ((jsonData.wrate > 0 || jsonData.wexchangeRate > 0) && jsonData.wrate !== undefined && jsonData.wexchangeRate !== undefined) {
-    output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
+    const hasDepositTotals =
+      coerceReportNumber(jsonData.totalAmount) !== 0 ||
+      coerceReportNumber(jsonData.totalUSDTPlus) !== 0;
+    if (hasDepositTotals) {
+      output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
+    }
     output += `<b>Tổng tiền rút</b>: ${escapeHtml(String(jsonData.totalVNDMinus || '0'))} |   ${escapeHtml(String(jsonData.totalUSDTMinus))} ${unit}\n`;
-    output += `Phí: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
+    if (hasDepositTotals) {
+      output += `Phí: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
+    }
     output += `W-Phí: ${escapeHtml(String(jsonData.wrate))} |  W-Tỷ giá: ${escapeHtml(String(jsonData.wexchangeRate))}\n\n`;
     output += `<b>USDT đã thanh toán (%)</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
     output += `<b>Tổng USDT phải trả</b>: ${escapeHtml(String(jsonData.totalUSDTGross))} ${unit}\n`;
