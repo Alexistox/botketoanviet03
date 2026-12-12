@@ -588,9 +588,9 @@ const formatTelegramMessage = (jsonData) => {
       coerceReportNumber(jsonData.totalAmount) !== 0 ||
       coerceReportNumber(jsonData.totalUSDTPlus) !== 0;
     if (hasDepositTotals) {
-      output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
+      output += `<b>Tổng nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
     }
-    output += `<b>Tổng tiền rút</b>: ${escapeHtml(String(jsonData.totalVNDMinus || '0'))} |   ${escapeHtml(String(jsonData.totalUSDTMinus))} ${unit}\n`;
+    output += `<b>Tổng rút</b>: ${escapeHtml(String(jsonData.totalVNDMinus || '0'))} |   ${escapeHtml(String(jsonData.totalUSDTMinus))} ${unit}\n`;
     if (hasDepositTotals) {
       output += `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
     }
@@ -604,7 +604,7 @@ const formatTelegramMessage = (jsonData) => {
       rateInfo += `\nVD: 100000 = ${escapeHtml(String(jsonData.example))} ${unit}`;
     }
     output += `${rateInfo}\n`;
-    output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}\n`;
+    output += `<b>Tổng nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}\n`;
     output += `<b>Tiền phải trả</b>: ${escapeHtml(String(jsonData.totalUSDT))} ${unit}\n`;
     output += `<b>Tiền đã trả</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
     output += `<b>Tiền còn lại</b>: ${escapeHtml(String(jsonData.remainingUSDT))} ${unit}\n`;
