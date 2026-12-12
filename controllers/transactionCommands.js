@@ -539,7 +539,6 @@ const handlePercentCommand = async (bot, msg) => {
         const preprocessedExpr = preprocessMathExpression(expr);
         payUSDT = eval(preprocessedExpr);
       } catch(err) {
-        bot.sendMessage(chatId, "Thử lại đi, sai rồi.", threadReply);
         return;
       }
     } else {
