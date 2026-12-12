@@ -23,6 +23,8 @@ function buildReportSkeleton(html) {
   const isSummaryLine = (line) =>
     /总入款|总出款|费率|汇率|应下发|未下发|卡额度|入款费率|出款费率|例如/.test(line) ||
     /^已下发\s*:/.test(line.trim()) ||
+    /<b>Tổng nạp/.test(line) ||
+    /<b>Tổng rút/.test(line) ||
     /<b>Tổng tiền nạp/.test(line) ||
     /<b>Tổng tiền rút/.test(line) ||
     /^Phí nạp:/.test(line.trim()) ||
