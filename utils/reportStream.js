@@ -25,6 +25,8 @@ function buildReportSkeleton(html) {
     /^已下发\s*:/.test(line.trim()) ||
     /<b>Tổng tiền nạp/.test(line) ||
     /<b>Tổng tiền rút/.test(line) ||
+    /^Phí nạp:/.test(line.trim()) ||
+    /^Phí rút:/.test(line.trim()) ||
     /^Phí:/.test(line.trim()) ||
     /^W-Phí:/.test(line.trim());
 

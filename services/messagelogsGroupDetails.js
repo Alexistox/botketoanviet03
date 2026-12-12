@@ -355,10 +355,10 @@ async function fetchGroupDetails(chatId, opts = {}) {
     type: t.type,
     typeLabel:
       t.type === 'setRate'
-        ? 'Rate (%)'
+        ? 'Phí nạp'
         : t.type === 'setExchangeRate'
-          ? 'Tỷ giá'
-          : 'WRate / WTỷ giá',
+          ? 'Tỷ giá nạp'
+          : 'Phí rút / Tỷ giá rút',
     rate: t.rate || 0,
     exchangeRate: t.exchangeRate || 0,
     message: t.message || t.details || '',
