@@ -547,11 +547,11 @@ const formatTelegramMessage = (jsonData) => {
   const unit = escapeHtml(jsonData.currencyUnit || 'USDT');
   const currentDate = new Date();
 
-  output += `<b>Hôm nay ${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>\n`;
+  const dateHtml = `<b>Hôm nay ${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>`;
 
   if (jsonData.depositData && jsonData.depositData.entries && jsonData.depositData.entries.length > 0) {
     const depositCount = jsonData.depositData.totalCount || jsonData.depositData.entries.length;
-    output += `<b>Tiền đã nạp</b> (${depositCount} Đơn):\n`;
+    output += `${dateHtml} <b>Tiền đã nạp</b> (${depositCount} Đơn):\n`;
 
     const sortedDepositEntries = [...jsonData.depositData.entries].sort((a, b) => {
       return new Date(b.timestamp || 0) - new Date(a.timestamp || 0);
@@ -563,7 +563,7 @@ const formatTelegramMessage = (jsonData) => {
     });
     output += '\n';
   } else {
-    output += '<b>Tiền đã nạp</b> (0 Đơn):\n\n';
+    output += `${dateHtml} <b>Tiền đã nạp</b> (0 Đơn):\n\n`;
   }
 
   if (jsonData.paymentData && jsonData.paymentData.entries && jsonData.paymentData.entries.length > 0) {
