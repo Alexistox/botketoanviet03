@@ -12,6 +12,7 @@ const {
   isSingleNumber,
   formatDateUS,
   formatTimeString,
+  formatTimeShort,
   getNumberFormat,
   parseNumberWithUnits,
   preprocessMathExpression,
@@ -177,7 +178,7 @@ const handlePlusCommand = async (bot, msg) => {
     let details;
     const amt = formatSmart(amountVND, numberFormat);
     const usdtStr = formatSmart(newUSDT, numberFormat);
-    const timeStr = formatTimeString(new Date());
+    const timeStr = formatTimeShort(new Date());
     if (rateSuffix) {
       details = cardCode
         ? `\`${timeStr}\` *${amt}*${rateSuffix} = *${usdtStr}* (${cardCode}) ${senderLink}`
@@ -397,7 +398,7 @@ const handleMinusCommand = async (bot, msg) => {
     let details;
     const amt = formatSmart(amountVND, numberFormat);
     const usdtStr = formatSmart(minusUSDT, numberFormat);
-    const timeStr = formatTimeString(new Date());
+    const timeStr = formatTimeShort(new Date());
     if (rateSuffix) {
       details = cardCode
         ? `\`${timeStr}\` -*${amt}*${rateSuffix} = *-${usdtStr}* (${cardCode}) ${senderLink}`
@@ -576,9 +577,9 @@ const handlePercentCommand = async (bot, msg) => {
     // Tạo chi tiết giao dịch
     let details;
     if (cardCode) {
-      details = `\`${formatTimeString(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} (${cardCode}) ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} (${cardCode}) ${senderLink}`;
     } else {
-      details = `\`${formatTimeString(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} ${senderLink}`;
     }
     
     // Lưu giao dịch mới
