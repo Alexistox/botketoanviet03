@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { parseExtractedMoneyText } = require('./formatter');
 const { Readable } = require('stream');
 
 /**
@@ -117,16 +118,21 @@ const extractAmountFromBill = async (imageBuffer) => {
     const base64Url = `data:image/jpeg;base64,${base64Image}`;
     
     // Chuẩn bị prompt để gửi đến OpenAI
-    const prompt = `Phân tích ảnh hóa đơn/bill/biên lai này và trích xuất số tiền chính (số tiền giao dịch). 
-    Hãy tìm số tiền lớn nhất, số tiền cuối cùng, hoặc số tiền được đánh dấu rõ ràng nhất trong ảnh.
-    Trả về kết quả dưới dạng JSON với các trường:
-    - amount: số tiền (chỉ số, không có đơn vị)
-    - currency: đơn vị tiền tệ (VND, USD, etc.)
-    - formattedAmount: số tiền đã được format (ví dụ: 100,000,000)
-    - confidence: độ tin cậy (high/medium/low)
-    
-    Lưu ý: Nếu có nhiều số tiền, hãy chọn số tiền giao dịch chính (thường là số lớn nhất hoặc được highlight).
-    Nếu không tìm thấy thông tin, hãy trả về null cho các trường đó.`;
+    const prompt = `Phân tích ảnh hóa đơn/bill/biên lai và trích xuất SỐ TIỀN GIAO DỊCH, đủ chữ số.
+Số tiền là số in đậm cạnh "đ" / "VND", thường ngay dưới "Thành công".
+KHÔNG lấy số tài khoản, mã giao dịch, mã tra soát, ngày, giờ.
+
+Dấu nghìn phải được gộp:
+- "20 000 đ" hoặc "20.000 đ" (VPBank, khoảng trắng hoặc dấu chấm) → 20000, KHÔNG phải 20
+- 1.234.567 → 1234567
+- 10,000,000 → 10000000
+
+Trả về JSON:
+- amount: chỉ chữ số, ví dụ 20000
+- currency: VND, USD, ...
+- formattedAmount: số nhìn thấy trên ảnh
+- confidence: high/medium/low
+Nếu không thấy số tiền giao dịch, amount = null.`;
     
     // Tạo yêu cầu gửi đến OpenAI API
     const openAiUrl = "https://api.openai.com/v1/chat/completions";
@@ -140,7 +146,8 @@ const extractAmountFromBill = async (imageBuffer) => {
             {
               "type": "image_url",
               "image_url": {
-                "url": base64Url
+                "url": base64Url,
+                "detail": "high"
               }
             }
           ]
@@ -174,6 +181,10 @@ const extractAmountFromBill = async (imageBuffer) => {
       if (jsonMatch) {
         const jsonStr = jsonMatch[0];
         const billInfo = JSON.parse(jsonStr);
+        if (billInfo && billInfo.amount != null && billInfo.amount !== '') {
+          const amount = parseExtractedMoneyText(String(billInfo.amount));
+          if (amount != null && !Number.isNaN(amount)) billInfo.amount = amount;
+        }
         return billInfo;
       } else {
         // Nếu không tìm thấy JSON, tạo đối tượng và trích xuất thông tin bằng cách phân tích văn bản
@@ -195,9 +206,9 @@ const extractAmountFromBill = async (imageBuffer) => {
           const match = content.match(pattern);
           if (match) {
             const extractedAmount = match[1] || match[0];
-            const cleanAmount = extractedAmount.replace(/[^\d,.\s]/g, '').trim();
-            if (cleanAmount) {
-              billInfo.amount = cleanAmount.replace(/[,.\s]/g, '');
+            const amount = parseExtractedMoneyText(extractedAmount);
+            if (amount != null && !Number.isNaN(amount)) {
+              billInfo.amount = amount;
               billInfo.formattedAmount = extractedAmount;
               billInfo.currency = 'VND';
               billInfo.confidence = 'medium';

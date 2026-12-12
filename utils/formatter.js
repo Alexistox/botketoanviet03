@@ -822,6 +822,60 @@ const resolveMinusXyDefaults = (parsed, group) => {
   };
 };
 
+const UNICODE_MONEY_SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/**
+ * Token số tiền đọc từ biên lai. "20 000" / "20.000" → "20000".
+ * Không đổi số người dùng gõ trong biểu thức toán.
+ */
+const normalizeExtractedMoneyToken = (input) => {
+  if (input == null) return '';
+  let s = String(input).trim().replace(UNICODE_MONEY_SPACES, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s*(?:vnd|vnđ|đồng|dong|đ|usd|usdt)\.?$/i, '').trim();
+
+  const spaced = s.match(/^(\d{1,3}(?: \d{3})+)([.,]\d{1,2})?$/);
+  if (spaced) {
+    const intPart = spaced[1].replace(/ /g, '');
+    if (!spaced[2]) return intPart;
+    return intPart + spaced[2].replace(',', '.');
+  }
+
+  const compact = s.replace(/ /g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(compact)) {
+    const head = compact.split('.')[0];
+    if (head !== '0') {
+      if (compact.includes(',')) {
+        return compact.replace(/\./g, '').replace(',', '.');
+      }
+      return compact.replace(/\./g, '');
+    }
+  }
+  return compact;
+};
+
+/** Đọc số tiền model/biên lai. "20 000" không bị cắt thành 20. */
+const parseExtractedMoneyText = (content) => {
+  if (content == null || content === '') return null;
+  const trimmed = String(content).trim();
+  if (!trimmed || /^(null|không tìm thấy|khong tim thay|none|n\/a)$/i.test(trimmed)) return null;
+
+  const normalizedSpaces = trimmed.replace(UNICODE_MONEY_SPACES, ' ');
+  const tiers = [
+    /\d{1,3}(?: +\d{3})+(?:[.,]\d{1,2})?/,
+    /\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?/,
+    /\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?/,
+    /\d+(?:[.,]\d+)?/
+  ];
+  for (const re of tiers) {
+    const match = normalizedSpaces.match(re);
+    if (!match) continue;
+    const amount = parseNumberWithUnits(normalizeExtractedMoneyToken(match[0]));
+    if (!Number.isNaN(amount)) return amount;
+  }
+  return null;
+};
+
 module.exports = {
   formatSmart,
   formatWithComma,
@@ -850,5 +904,7 @@ module.exports = {
   formatSenderMarkdown,
   getNumberFormat,
   parseNumberWithUnits,
-  preprocessMathExpression
+  preprocessMathExpression,
+  normalizeExtractedMoneyToken,
+  parseExtractedMoneyText
 }; 
