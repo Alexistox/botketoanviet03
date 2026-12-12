@@ -43,7 +43,6 @@ const handlePlusCommand = async (bot, msg) => {
     // Phân tích tin nhắn
     const parts = messageText.split('+');
     if (parts.length !== 2) {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Định dạng: +số hoặc +số*phí%/tỷ giá hoặc +số [mã thẻ] [hạn mức]", threadReply);
       return;
     }
     
@@ -56,7 +55,6 @@ const handlePlusCommand = async (bot, msg) => {
 
     const parsedPlus = parsePlusAmountRateExpr(expr);
     if (!parsedPlus.ok) {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Ví dụ: +10000 hoặc +14000*12 hoặc +14000*x/y", threadReply);
       return;
     }
     const amountVND = parsedPlus.amount;
@@ -319,7 +317,6 @@ const handleMinusCommand = async (bot, msg) => {
     // Phân tích tin nhắn
     const parts = messageText.split('-');
     if (parts.length !== 2) {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Định dạng: -số hoặc -số*phí%/tỷ giá hoặc -số [mã thẻ]", threadReply);
       return;
     }
     
@@ -330,7 +327,6 @@ const handleMinusCommand = async (bot, msg) => {
 
     const parsedMinus = parsePlusAmountRateExpr(expr);
     if (!parsedMinus.ok) {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Ví dụ: -10000 hoặc -14000*12 hoặc -14000*x/y", threadReply);
       return;
     }
     const amountVND = parsedMinus.amount;
@@ -517,12 +513,10 @@ const handlePercentCommand = async (bot, msg) => {
     } else if (messageText.startsWith('%')) {
       parts = messageText.split('%');
     } else {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Định dạng: xuống số (USDT) hoặc %số (USDT) hoặc xuống số [mã thẻ] hoặc %số [mã thẻ]", threadReply);
       return;
     }
     
     if (parts.length !== 2) {
-      bot.sendMessage(chatId, "Lệnh không hợp lệ. Định dạng: xuống số (USDT) hoặc %số (USDT) hoặc xuống số [mã thẻ] hoặc %số [mã thẻ]", threadReply);
       return;
     }
     
