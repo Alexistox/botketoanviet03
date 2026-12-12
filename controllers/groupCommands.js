@@ -64,11 +64,11 @@ const handleClearCommand = async (bot, msg) => {
     let rateMessage = "Bắt đầu! ";
     
     if (currentRate > 0 || currentExRate > 0) {
-      rateMessage += `Phí: ${formatRateValue(currentRate)}% | Tỷ giá: ${formatRateValue(currentExRate)}`;
+      rateMessage += `Phí nạp: ${formatRateValue(currentRate)}% | Tỷ giá nạp: ${formatRateValue(currentExRate)}`;
       
-      // Hiển thị W-tỷ giá nếu có
+      // Hiển thị phí/tỷ giá rút nếu có
       if ((group.wrate > 0 || group.wexchangeRate > 0) && group.wrate !== undefined && group.wexchangeRate !== undefined) {
-        rateMessage += `\nW-Phí: ${formatRateValue(group.wrate)}% | W-Tỷ giá: ${formatRateValue(group.wexchangeRate)}`;
+        rateMessage += `\nPhí rút: ${formatRateValue(group.wrate)}% | Tỷ giá rút: ${formatRateValue(group.wexchangeRate)}`;
       }
     } else {
       rateMessage += "Chưa thiết lập tỷ giá. Sử dụng `/d` để thiết lập.";
@@ -365,7 +365,7 @@ const handleDualRateCommand = async (bot, msg) => {
     await transaction.save();
     
     // Gửi thông báo đơn giản về việc đã thay đổi tỷ giá
-    bot.sendMessage(chatId, `Phí: ${formatRateValue(newRate)}% | Tỷ giá: ${formatRateValue(newExRate)}`, { parse_mode: 'Markdown' });
+    bot.sendMessage(chatId, `Phí nạp: ${formatRateValue(newRate)}% | Tỷ giá nạp: ${formatRateValue(newExRate)}`, { parse_mode: 'Markdown' });
     
   } catch (error) {
     console.error('Error in handleDualRateCommand:', error);
@@ -463,8 +463,8 @@ const handleDualRateCommand2 = async (bot, msg) => {
     
     await transaction.save();
     
-    // Gửi thông báo đơn giản về việc đã thay đổi W-tỷ giá
-    bot.sendMessage(chatId, `W-Phí: ${formatRateValue(newWRate)}% | W-Tỷ giá: ${formatRateValue(newWExRate)}`, { parse_mode: 'Markdown' });
+    // Gửi thông báo đơn giản về việc đã thay đổi phí/tỷ giá rút
+    bot.sendMessage(chatId, `Phí rút: ${formatRateValue(newWRate)}% | Tỷ giá rút: ${formatRateValue(newWExRate)}`, { parse_mode: 'Markdown' });
     
   } catch (error) {
     console.error('Error in handleDualRateCommand2:', error);

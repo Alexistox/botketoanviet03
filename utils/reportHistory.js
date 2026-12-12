@@ -12,9 +12,10 @@ const TYPE_LABELS = {
   deposit: 'Nạp+',
   withdraw: 'Rút-',
   payment: 'Trả%',
-  setRate: 'Phí',
-  setExchangeRate: 'Tỷ giá',
-  setWithdrawRate: 'W-Phí',
+  setRate: 'Phí nạp',
+  setExchangeRate: 'Tỷ giá nạp',
+  setWithdrawRate: 'Phí rút',
+  setWRate: 'Phí rút',
   clear: 'Bắt đầu',
   delete: 'Thu hồi',
   skip: 'Bỏ qua'

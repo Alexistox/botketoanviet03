@@ -657,7 +657,7 @@ Phân quyền (tóm tắt):
 - /d2 <phí rút%>/<giá xuất> — phí & tỷ giá rút (W)
   Một số: /d2 3 → phí rút=3, giá xuất=1
 - Alias 出款 <phí>/<giá> (vd 出款 3 hoặc 出款 3/14800)
-- /d2 off — tắt hiển thị W-tỷ giá
+- /d2 off — tắt hiển thị phí rút và tỷ giá rút
 
 ━━━━━━━━━━━━━━━━━━
 4) Giao dịch (Operator)
@@ -803,7 +803,7 @@ Rút tiền▫️-10000 (cần /d2 trước)
 Hủy▫️撤回id
 Phát hành▫️下发 100 hoặc %số [mã thẻ] [hạn mức]
 Thiết lập tỷ lệ▫️设置汇率1600 hoặc | giá tỷ lệ/tỷ giá
-Thiết lập W-tỷ lệ▫️/d2 wrate/wexchangerate hoặc /d2 off
+Thiết lập phí rút / tỷ giá rút▫️/d2 wrate/wexchangerate hoặc /d2 off
 Thiết lập người điều hành▫️@thành viên (thành viên phải gửi tin nhắn trước khi thiết lập)
 Xóa người điều hành▫️@thành viên (thành viên phải gửi tin nhắn trước khi xóa)
 Danh sách người điều hành ▫️ xem danh sách người được ủy quyền
