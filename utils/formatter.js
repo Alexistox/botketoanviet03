@@ -595,9 +595,9 @@ const formatTelegramMessage = (jsonData) => {
       output += `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
     }
     output += `Phí rút: ${escapeHtml(String(jsonData.wrate))} |  Tỷ giá rút: ${escapeHtml(String(jsonData.wexchangeRate))}\n\n`;
-    output += `<b>USDT đã thanh toán (%)</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
-    output += `<b>Tổng USDT phải trả</b>: ${escapeHtml(String(jsonData.totalUSDTGross))} ${unit}\n`;
-    output += `<b>USDT phải trả còn lại</b>: ${escapeHtml(String(jsonData.remainingUSDTOwed))} ${unit}\n`;
+    output += `<b>USDT cần thanh toán</b>: ${escapeHtml(String(jsonData.totalUSDTGross))} ${unit}\n`;
+    output += `<b>USDT đã thanh toán</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
+    output += `<b>USDT chưa thanh toán</b>: ${escapeHtml(String(jsonData.remainingUSDTOwed))} ${unit}\n`;
   } else {
     let rateInfo = `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
     if (jsonData.example) {
