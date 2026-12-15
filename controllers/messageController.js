@@ -77,7 +77,8 @@ const {
   handleBroadcastDg,
   handleBroadcastCs,
   handleBroadcastCslist,
-  handleBroadcastDs
+  handleBroadcastDs,
+  rememberMediaGroup
 } = require('./broadcastCommands');
 
 const {
@@ -156,6 +157,11 @@ const {
 // Hàm xử lý tin nhắn chính
 const handleMessage = async (bot, msg, cache) => {
   try {
+    try {
+      await rememberMediaGroup(msg);
+    } catch (error) {
+      console.error('Error remembering media group:', error.message);
+    }
     // Log message to database
     await logMessage(msg, process.env.TELEGRAM_BOT_TOKEN, MessageLog);
     
