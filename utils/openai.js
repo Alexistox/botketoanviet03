@@ -1,172 +1,136 @@
 const axios = require('axios');
+const { parseExtractedMoneyText } = require('./formatter');
 const { Readable } = require('stream');
 
+const PIC_VISION_MODEL = process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash-lite';
+
+function picVisionUrl() {
+  const base = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
+  return `${String(base).replace(/\/$/, '')}/chat/completions`;
+}
+
+function stripModelFences(content) {
+  return String(content || '')
+    .trim()
+    .replace(/^```(?:json|text)?/i, '')
+    .replace(/```$/, '')
+    .trim();
+}
+
+function emptyToNull(value) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (!text || /^(null|none|n\/a|không tìm thấy|khong tim thay|未找到)$/i.test(text)) return null;
+  return text;
+}
+
+async function visionChat(prompt, imageBuffer, maxTokens) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    console.error('Vision: thiếu OPENROUTER_API_KEY');
+    return null;
+  }
+  const base64Url = `data:image/jpeg;base64,${imageBuffer.toString('base64')}`;
+  const response = await axios.post(picVisionUrl(), {
+    model: PIC_VISION_MODEL,
+    temperature: 0,
+    max_tokens: maxTokens,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: base64Url } }
+        ]
+      }
+    ]
+  }, {
+    timeout: 30000,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': 'https://github.com/Alexistox/botketoanviet03',
+      'X-Title': 'botketoanviet03'
+    }
+  });
+  const content = response.data?.choices?.[0]?.message?.content;
+  return content ? stripModelFences(content) : null;
+}
+
+function visionError(error) {
+  const status = error.response && error.response.status;
+  const detail = error.response && error.response.data
+    ? JSON.stringify(error.response.data).slice(0, 200)
+    : error.message;
+  console.error(`Vision OpenRouter${status ? ` HTTP ${status}` : ''}: ${detail}`);
+}
+
 /**
- * Trích xuất thông tin ngân hàng từ ảnh sử dụng OpenAI API
+ * Trích xuất thông tin ngân hàng từ ảnh lệnh /c, qua OpenRouter Gemini Flash.
  * @param {Buffer} imageBuffer - Buffer chứa dữ liệu ảnh
  * @returns {Object|null} - Thông tin ngân hàng trích xuất được hoặc null nếu thất bại
  */
 const extractBankInfoFromImage = async (imageBuffer) => {
   try {
-    // Chuyển đổi buffer ảnh thành base64
-    const base64Image = imageBuffer.toString('base64');
-    const base64Url = `data:image/jpeg;base64,${base64Image}`;
-    
-    // Chuẩn bị prompt để gửi đến OpenAI
-    const prompt = "Trích xuất thông tin tài khoản ngân hàng từ hình ảnh này. Hãy xác định: tên ngân hàng (ngôn ngữ gốc), tên ngân hàng bằng tiếng Anh, số tài khoản, và tên chủ tài khoản. Trả về kết quả dưới dạng JSON với các trường: bankName, bankNameEnglish, accountNumber, accountName. Nếu không tìm thấy thông tin, hãy trả về trường đó là null.";
-    
-    // Tạo yêu cầu gửi đến OpenAI API
-    const openAiUrl = "https://api.openai.com/v1/chat/completions";
-    const requestBody = {
-      "model": "gpt-4o", // Sử dụng GPT-4 Vision
-      "messages": [
-        {
-          "role": "user",
-          "content": [
-            {"type": "text", "text": prompt},
-            {
-              "type": "image_url",
-              "image_url": {
-                "url": base64Url
-              }
-            }
-          ]
-        }
-      ],
-      "max_tokens": 300
+    const prompt = `Nếu ảnh không có tài khoản ngân hàng, QR nhận tiền, hoặc biên lai chuyển khoản, chỉ trả JSON với mọi trường null. Không đoán, không bịa tên ngân hàng hay số tài khoản.
+
+Trích xuất thông tin tài khoản nhìn thấy trên ảnh. Trả về đúng một JSON, không markdown:
+{"bankName":null,"bankNameEnglish":null,"accountNumber":null,"accountName":null}
+
+bankName là tên ngân hàng đúng chữ trên ảnh. bankNameEnglish là tên tiếng Anh nếu có trên ảnh, không thì null. accountNumber chỉ gồm chữ số. accountName là tên chủ tài khoản.`;
+
+    const content = await visionChat(prompt, imageBuffer, 300);
+    if (!content) return null;
+
+    const jsonMatch = content.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    const parsed = JSON.parse(jsonMatch[0]);
+    const bankInfo = {
+      bankName: emptyToNull(parsed.bankName),
+      bankNameEnglish: emptyToNull(parsed.bankNameEnglish),
+      accountNumber: emptyToNull(parsed.accountNumber)
+        ? String(parsed.accountNumber).replace(/\s+/g, '')
+        : null,
+      accountName: emptyToNull(parsed.accountName)
     };
-    
-    const options = {
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`
-      }
-    };
-    
-    // Gửi yêu cầu đến OpenAI API
-    const response = await axios.post(openAiUrl, requestBody, options);
-    
-    // Kiểm tra phản hồi từ API
-    if (!response.data.choices || !response.data.choices[0] || !response.data.choices[0].message) {
-      console.error('Invalid response from OpenAI API');
+    if (!bankInfo.bankName && !bankInfo.bankNameEnglish && !bankInfo.accountNumber && !bankInfo.accountName) {
       return null;
     }
-    
-    // Phân tích kết quả từ OpenAI
-    const content = response.data.choices[0].message.content;
-    
-    try {
-      // Tìm đoạn JSON trong phản hồi
-      const jsonMatch = content.match(/\{[\s\S]*?\}/);
-      if (jsonMatch) {
-        const jsonStr = jsonMatch[0];
-        const bankInfo = JSON.parse(jsonStr);
-        return bankInfo;
-      } else {
-        // Nếu không tìm thấy JSON, tạo đối tượng và trích xuất thông tin bằng cách phân tích văn bản
-        const bankInfo = {
-          bankName: null,
-          bankNameEnglish: null,
-          accountNumber: null,
-          accountName: null
-        };
-        
-        // Kiểm tra nếu nội dung có chứa thông tin ngân hàng
-        if (content.includes("ngân hàng") || content.includes("bank")) {
-          // Xử lý thông tin ngân hàng
-          const bankMatch = content.match(/(?:ngân hàng|bank)[:\s]+([^\n.,]+)/i);
-          if (bankMatch) bankInfo.bankName = bankMatch[1].trim();
-        }
-        
-        // Kiểm tra nếu nội dung có chứa thông tin tiếng Anh
-        if (content.includes("tiếng Anh") || content.includes("English")) {
-          // Xử lý thông tin tiếng Anh
-          const bankEnglishMatch = content.match(/(?:tiếng Anh|English)[:\s]+([^\n.,]+)/i);
-          if (bankEnglishMatch) bankInfo.bankNameEnglish = bankEnglishMatch[1].trim();
-        }
-        
-        // Tìm số tài khoản
-        const accountMatch = content.match(/(?:số tài khoản|số tk|account number|account no)[:\s]+([0-9\s-]+)/i);
-        if (accountMatch) bankInfo.accountNumber = accountMatch[1].replace(/\s+/g, '').trim();
-        
-        // Tìm tên chủ tài khoản
-        const nameMatch = content.match(/(?:tên|chủ tài khoản|tên tk|account name|beneficiary)[:\s]+([^\n.,]+)/i);
-        if (nameMatch) bankInfo.accountName = nameMatch[1].trim();
-        
-        return bankInfo;
-      }
-    } catch (error) {
-      console.error('Error parsing OpenAI response:', error.message);
-      return null;
-    }
+    return bankInfo;
   } catch (error) {
-    console.error('Error calling OpenAI API:', error.message);
+    if (error.response) visionError(error);
+    else console.error('Error parsing bank vision:', error.message);
     return null;
   }
 };
 
 /**
- * Trích xuất số tiền từ ảnh bill/hóa đơn sử dụng OpenAI API
+ * Trích xuất số tiền từ ảnh bill khi /pic on, qua OpenRouter Gemini Flash.
  * @param {Buffer} imageBuffer - Buffer chứa dữ liệu ảnh
  * @returns {Object|null} - Thông tin số tiền trích xuất được hoặc null nếu thất bại
  */
 const extractAmountFromBill = async (imageBuffer) => {
   try {
-    // Chuyển đổi buffer ảnh thành base64
-    const base64Image = imageBuffer.toString('base64');
-    const base64Url = `data:image/jpeg;base64,${base64Image}`;
+    const prompt = `Nếu ảnh không phải biên lai hoặc thông báo biến động số dư, hoặc không nhìn thấy số tiền giao dịch, amount = null. Không đoán.
+
+Phân tích ảnh hóa đơn/bill/biên lai và trích xuất SỐ TIỀN GIAO DỊCH, đủ chữ số.
+Số tiền là số in đậm cạnh "đ" / "VND", thường ngay dưới "Thành công".
+KHÔNG lấy số tài khoản, mã giao dịch, mã tra soát, ngày, giờ.
+
+Dấu nghìn phải được gộp:
+- "20 000 đ" hoặc "20.000 đ" (VPBank, khoảng trắng hoặc dấu chấm) → 20000, KHÔNG phải 20
+- 1.234.567 → 1234567
+- 10,000,000 → 10000000
+
+Trả về JSON:
+- amount: chỉ chữ số, ví dụ 20000
+- currency: VND, USD, ...
+- formattedAmount: số nhìn thấy trên ảnh
+- confidence: high/medium/low
+Nếu không thấy số tiền giao dịch, amount = null.`;
     
-    // Chuẩn bị prompt để gửi đến OpenAI
-    const prompt = `Phân tích ảnh hóa đơn/bill/biên lai này và trích xuất số tiền chính (số tiền giao dịch). 
-    Hãy tìm số tiền lớn nhất, số tiền cuối cùng, hoặc số tiền được đánh dấu rõ ràng nhất trong ảnh.
-    Trả về kết quả dưới dạng JSON với các trường:
-    - amount: số tiền (chỉ số, không có đơn vị)
-    - currency: đơn vị tiền tệ (VND, USD, etc.)
-    - formattedAmount: số tiền đã được format (ví dụ: 100,000,000)
-    - confidence: độ tin cậy (high/medium/low)
-    
-    Lưu ý: Nếu có nhiều số tiền, hãy chọn số tiền giao dịch chính (thường là số lớn nhất hoặc được highlight).
-    Nếu không tìm thấy thông tin, hãy trả về null cho các trường đó.`;
-    
-    // Tạo yêu cầu gửi đến OpenAI API
-    const openAiUrl = "https://api.openai.com/v1/chat/completions";
-    const requestBody = {
-      "model": "gpt-4o",
-      "messages": [
-        {
-          "role": "user",
-          "content": [
-            {"type": "text", "text": prompt},
-            {
-              "type": "image_url",
-              "image_url": {
-                "url": base64Url
-              }
-            }
-          ]
-        }
-      ],
-      "max_tokens": 300
-    };
-    
-    const options = {
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`
-      }
-    };
-    
-    // Gửi yêu cầu đến OpenAI API
-    const response = await axios.post(openAiUrl, requestBody, options);
-    
-    // Kiểm tra phản hồi từ API
-    if (!response.data.choices || !response.data.choices[0] || !response.data.choices[0].message) {
-      console.error('Invalid response from OpenAI API');
-      return null;
-    }
-    
-    // Phân tích kết quả từ OpenAI
-    const content = response.data.choices[0].message.content;
+    const content = await visionChat(`${prompt}\nChỉ trả JSON, không markdown.`, imageBuffer, 300);
+    if (!content) return null;
     
     try {
       // Tìm đoạn JSON trong phản hồi
@@ -174,6 +138,10 @@ const extractAmountFromBill = async (imageBuffer) => {
       if (jsonMatch) {
         const jsonStr = jsonMatch[0];
         const billInfo = JSON.parse(jsonStr);
+        if (billInfo && billInfo.amount != null && billInfo.amount !== '') {
+          const amount = parseExtractedMoneyText(String(billInfo.amount));
+          if (amount != null && !Number.isNaN(amount)) billInfo.amount = amount;
+        }
         return billInfo;
       } else {
         // Nếu không tìm thấy JSON, tạo đối tượng và trích xuất thông tin bằng cách phân tích văn bản
@@ -195,9 +163,9 @@ const extractAmountFromBill = async (imageBuffer) => {
           const match = content.match(pattern);
           if (match) {
             const extractedAmount = match[1] || match[0];
-            const cleanAmount = extractedAmount.replace(/[^\d,.\s]/g, '').trim();
-            if (cleanAmount) {
-              billInfo.amount = cleanAmount.replace(/[,.\s]/g, '');
+            const amount = parseExtractedMoneyText(extractedAmount);
+            if (amount != null && !Number.isNaN(amount)) {
+              billInfo.amount = amount;
               billInfo.formattedAmount = extractedAmount;
               billInfo.currency = 'VND';
               billInfo.confidence = 'medium';
@@ -213,7 +181,7 @@ const extractAmountFromBill = async (imageBuffer) => {
       return null;
     }
   } catch (error) {
-    console.error('Error calling OpenAI API:', error.message);
+    visionError(error);
     return null;
   }
 };
