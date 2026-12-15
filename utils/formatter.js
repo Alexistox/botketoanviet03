@@ -475,7 +475,10 @@ const markdownFragmentToHtml = (fragment) => {
   s = escapeHtml(s);
   s = s.replace(/\u0001/g, '*');
   s = s.replace(/\u0002([^\u0003]+)\u0003([^\u0004]+)\u0004/g, (_, label, url) => {
-    return `<a href="${decodeURIComponent(url)}">${escapeHtml(decodeURIComponent(label))}</a>`;
+    const href = decodeURIComponent(url);
+    const text = escapeHtml(decodeURIComponent(label));
+    if (/^tg:\/\/user\b/i.test(href)) return text;
+    return `<a href="${href}">${text}</a>`;
   });
   s = s.replace(/\u0005([^\u0006]+)\u0006/g, (_, code) => `<code>${escapeHtml(decodeURIComponent(code))}</code>`);
   s = s.replace(/\u0007([^\u0008]+)\u0008/g, (_, bold) => `<b>${escapeHtml(decodeURIComponent(bold))}</b>`);

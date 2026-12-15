@@ -29,6 +29,12 @@ const { getCurrencyForGroup } = require('../utils/permissions');
 const billThreadReply = (msg) =>
   msg && msg.replyToMessageId != null ? { reply_to_message_id: msg.replyToMessageId } : {};
 
+/** Tin để link số thứ tự: ảnh gốc nếu lệnh reply vào ảnh, không thì chính tin lệnh. */
+const sourceMessageId = (msg) =>
+  msg && msg.replyToMessageId != null
+    ? String(msg.replyToMessageId)
+    : String(msg.message_id);
+
 /**
  * Xử lý lệnh thêm tiền (+)
  */
@@ -38,7 +44,7 @@ const handlePlusCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn
@@ -129,10 +135,9 @@ const handlePlusCommand = async (bot, msg) => {
       const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
       
       await sendReportWithReveal(bot, chatId, response, {
-      parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+        parse_mode: 'HTML',
+        reply_markup: keyboard
+      });
       return;
     }
    
@@ -293,8 +298,7 @@ const handlePlusCommand = async (bot, msg) => {
     
     await sendReportWithReveal(bot, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
+      reply_markup: keyboard
     });
     
   } catch (error) {
@@ -312,7 +316,7 @@ const handleMinusCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn
@@ -485,8 +489,7 @@ const handleMinusCommand = async (bot, msg) => {
     
     await sendReportWithReveal(bot, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
+      reply_markup: keyboard
     });
     
   } catch (error) {
@@ -504,7 +507,7 @@ const handlePercentCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn - hỗ trợ cả 下发 và % prefix
@@ -577,9 +580,9 @@ const handlePercentCommand = async (bot, msg) => {
     // Tạo chi tiết giao dịch
     let details;
     if (cardCode) {
-      details = `\`${formatTimeShort(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} (${cardCode}) ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    *${formatSmart(payUSDT, numberFormat)}*  ${currencyUnit} (${cardCode}) ${senderLink}`;
     } else {
-      details = `\`${formatTimeShort(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    *${formatSmart(payUSDT, numberFormat)}*  ${currencyUnit} ${senderLink}`;
     }
     
     // Lưu giao dịch mới
@@ -673,8 +676,7 @@ const handlePercentCommand = async (bot, msg) => {
     
     await sendReportWithReveal(bot, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
+      reply_markup: keyboard
     });
     
   } catch (error) {
@@ -888,8 +890,7 @@ const handleSkipCommand = async (bot, msg) => {
     });
     await sendReportWithReveal(bot, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
+      reply_markup: keyboard
     });
     
   } catch (error) {
