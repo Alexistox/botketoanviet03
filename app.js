@@ -14,6 +14,7 @@ const ExcelJS = require('exceljs');
 const { handleMessage } = require('./controllers/messageController');
 const { handleInlineButtonCallback } = require('./controllers/userCommands');
 const { handleSubscriptionCallback } = require('./controllers/subscriptionCommands');
+const { handleMyChatMember, noteGroupMigration } = require('./controllers/adminJoinPrompt');
 const { connectDB } = require('./config/db');
 const { seedSubscriptionPlans } = require('./services/subscriptionSeed');
 const { startUsdtWatcher } = require('./services/tronUsdtWatcher');
@@ -55,11 +56,21 @@ const messages = require('./src/messages/vi');
 
 // Xử lý tin nhắn
 bot.on('message', async (msg) => {
+  if (noteGroupMigration(msg)) return;
   try {
     await handleMessage(bot, msg, cache);
   } catch (error) {
     console.error('Error handling message:', error);
     bot.sendMessage(msg.chat.id, messages.errorProcessingMessage);
+  }
+});
+
+// Bot vừa được thêm vào nhóm: xin quyền admin bằng một nút.
+bot.on('my_chat_member', async (update) => {
+  try {
+    await handleMyChatMember(bot, update);
+  } catch (error) {
+    console.error('Error handling my_chat_member:', error);
   }
 });
 
