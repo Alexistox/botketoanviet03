@@ -12,6 +12,7 @@ const {
   clearNextDepositId,
   parseLedgerIdStart
 } = require('../utils/ledgerIds');
+const { clearLiveReportPointer } = require('../utils/liveReport');
 const { isUserOperator } = require('../utils/permissions');
 
 /**
@@ -49,6 +50,7 @@ const handleClearCommand = async (bot, msg) => {
       group.lastClearDate = new Date();
       clearNextDepositId(group);
     }
+    clearLiveReportPointer(group);
     
     await group.save();
 
@@ -513,6 +515,7 @@ const handleDeleteCommand = async (bot, msg) => {
       group.lastClearDate = new Date();
       clearNextDepositId(group);
     }
+    clearLiveReportPointer(group);
     
     await group.save();
     
