@@ -12,6 +12,7 @@ const {
   clearNextDepositId,
   parseLedgerIdStart
 } = require('../utils/ledgerIds');
+const { isUserOperator } = require('../utils/permissions');
 
 /**
  * Xử lý lệnh clear (上课) - Reset các giá trị về 0
@@ -672,16 +673,20 @@ const handleSetLedgerIdCommand = async (bot, msg) => {
   const chatId = msg.chat.id;
   const parsed = parseLedgerIdStart(msg.text);
   if (!parsed.ok) {
-    await bot.sendMessage(chatId, 'Cú pháp: /id 100\nGiao dịch nhập/xuất tiếp theo bắt đầu từ ID đó. ID ! của lệnh % không đổi.');
+    await bot.sendMessage(chatId, 'Cú pháp: /id -1001234567890 100\nGhi ID nhóm trước, rồi số bắt đầu. Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID này. ID ! của lệnh % không đổi.');
     return;
   }
   try {
-    const result = await setNextDepositId(chatId, parsed.n);
+    if (!(await isUserOperator(msg.from.id, parsed.chatId))) {
+      await bot.sendMessage(chatId, 'Bạn không phải người điều hành của nhóm đó.');
+      return;
+    }
+    const result = await setNextDepositId(parsed.chatId, parsed.n);
     if (!result.ok) {
       await bot.sendMessage(chatId, `ID phải lớn hơn số nhập/xuất lớn nhất hiện tại là ${result.max}.`);
       return;
     }
-    await bot.sendMessage(chatId, `Đã đặt. Giao dịch nhập/xuất tiếp theo bắt đầu từ ID ${result.n}. ID ! của lệnh % không đổi.`);
+    await bot.sendMessage(chatId, `Đã đặt cho nhóm ${parsed.chatId}. Giao dịch nhập/xuất tiếp theo bắt đầu từ ID ${result.n}. ID ! của lệnh % không đổi.`);
   } catch (error) {
     console.error('Error in handleSetLedgerIdCommand:', error);
     await bot.sendMessage(chatId, 'Lỗi khi đặt ID bắt đầu. Vui lòng thử lại.');
