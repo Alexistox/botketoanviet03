@@ -59,6 +59,7 @@ const {
 
 const {
   handleClearCommand,
+  handleSetLedgerIdCommand,
   handleRateCommand,
   handleExchangeRateCommand,
   handleDualRateCommand,
@@ -657,6 +658,15 @@ const handleMessage = async (bot, msg, cache) => {
         return;
       }
       
+      if (messageText === '/id' || messageText.startsWith('/id ') || messageText.startsWith('/id@')) {
+        if (await isUserOperator(userId, chatId)) {
+          await handleSetLedgerIdCommand(bot, msg);
+        } else {
+          bot.sendMessage(chatId, messages.operatorOnly);
+        }
+        return;
+      }
+
       if (messageText.startsWith('/skip ')) {
         // Kiểm tra quyền Operator
         if (await isUserOperator(userId, chatId)) {
