@@ -21,6 +21,7 @@ const {
   resolveMinusXyDefaults
 } = require('../utils/formatter');
 const { sendReportWithReveal } = require('../utils/reportStream');
+const { takeNextDepositDisplayId, findDepositTransactionById } = require('../utils/ledgerIds');
 const { getDepositHistory, getPaymentHistory, getCardSummary } = require('./groupCommands');
 const { getButtonsStatus, getInlineKeyboard } = require('./userCommands');
 const { getCurrencyForGroup } = require('../utils/permissions');
@@ -195,6 +196,7 @@ const handlePlusCommand = async (bot, msg) => {
     }
     
     // Lưu giao dịch mới
+    const depositDisplayId = await takeNextDepositDisplayId(chatId);
     const transaction = new Transaction({
       chatId: chatId.toString(),
       type: 'deposit',
@@ -209,7 +211,8 @@ const handlePlusCommand = async (bot, msg) => {
       rate: storedRate,
       exchangeRate: yValue,
       timestamp: new Date(),
-      messageId
+      messageId,
+      ...(depositDisplayId != null ? { displayId: depositDisplayId } : {})
     });
     
     await transaction.save();
@@ -414,6 +417,7 @@ const handleMinusCommand = async (bot, msg) => {
     }
     
     // Lưu giao dịch mới
+    const withdrawDisplayId = await takeNextDepositDisplayId(chatId);
     const transaction = new Transaction({
       chatId: chatId.toString(),
       type: 'withdraw',
@@ -427,7 +431,8 @@ const handleMinusCommand = async (bot, msg) => {
       rate: wRateValue,
       exchangeRate: wExchangeValue,
       timestamp: new Date(),
-      messageId
+      messageId,
+      ...(withdrawDisplayId != null ? { displayId: withdrawDisplayId } : {})
     });
     
     await transaction.save();
@@ -751,14 +756,16 @@ const handleSkipCommand = async (bot, msg) => {
       bot.sendMessage(chatId, `Không có giao dịch nào để skip trong bản ghi ${isPaymentId ? 'thanh toán' : 'nạp/rút tiền'}.`);
       return;
     }
-    // Kiểm tra xem ID có hợp lệ không
-    if (id > transactions.length) {
-      bot.sendMessage(chatId, `ID không hợp lệ. Chỉ có ${transactions.length} mục trong bản ghi ${isPaymentId ? 'thanh toán' : 'nạp/rút tiền'}.`);
-      return;
+    let transaction;
+    if (isPaymentId) {
+      if (id > transactions.length) {
+        bot.sendMessage(chatId, `ID không hợp lệ. Chỉ có ${transactions.length} mục trong bản ghi thanh toán.`);
+        return;
+      }
+      transaction = transactions[id - 1];
+    } else {
+      transaction = await findDepositTransactionById(chatId, group, id);
     }
-    
-    // Lấy giao dịch cần skip - vì ID là số thứ tự trong mảng (bắt đầu từ 1), nên cần trừ 1
-    const transaction = transactions[id - 1];
     if (!transaction) {
       bot.sendMessage(chatId, "Không tìm thấy giao dịch cần skip.");
       return;

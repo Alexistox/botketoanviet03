@@ -6,6 +6,12 @@ const { formatSmart, formatRateValue, formatTelegramMessage, formatDateUS, getNu
 const { getButtonsStatus, getInlineKeyboard } = require('./userCommands');
 const messages = require('../src/messages/vi');
 const { getCurrencyForGroup } = require('../utils/permissions');
+const {
+  displayedDepositId,
+  setNextDepositId,
+  clearNextDepositId,
+  parseLedgerIdStart
+} = require('../utils/ledgerIds');
 
 /**
  * Xử lý lệnh clear (上课) - Reset các giá trị về 0
@@ -40,6 +46,7 @@ const handleClearCommand = async (bot, msg) => {
       group.totalUSDTPlus = 0;
       group.totalUSDTMinus = 0;
       group.lastClearDate = new Date();
+      clearNextDepositId(group);
     }
     
     await group.save();
@@ -503,6 +510,7 @@ const handleDeleteCommand = async (bot, msg) => {
       group.wrate = 0;
       group.wexchangeRate = 0;
       group.lastClearDate = new Date();
+      clearNextDepositId(group);
     }
     
     await group.save();
@@ -552,7 +560,7 @@ const getDepositHistory = async (chatId) => {
     const totalCount = transactions.length;
     const entries = transactions.map((t, index) => {
       return {
-        id: totalCount - index, // ID theo vị trí thực tế (10, 9, 8, 7, 6...)
+        id: displayedDepositId(t, index, totalCount),
         details: t.details,
         messageId: t.messageId || null,
         chatLink: t.messageId ? `https://t.me/c/${chatId.toString().replace('-100', '')}/${t.messageId}` : null,
@@ -660,8 +668,29 @@ const getCardSummary = async (chatId, numberFormat) => {
   }
 };
 
+const handleSetLedgerIdCommand = async (bot, msg) => {
+  const chatId = msg.chat.id;
+  const parsed = parseLedgerIdStart(msg.text);
+  if (!parsed.ok) {
+    await bot.sendMessage(chatId, 'Cú pháp: /id 100\nGiao dịch nhập/xuất tiếp theo bắt đầu từ ID đó. ID ! của lệnh % không đổi.');
+    return;
+  }
+  try {
+    const result = await setNextDepositId(chatId, parsed.n);
+    if (!result.ok) {
+      await bot.sendMessage(chatId, `ID phải lớn hơn số nhập/xuất lớn nhất hiện tại là ${result.max}.`);
+      return;
+    }
+    await bot.sendMessage(chatId, `Đã đặt. Giao dịch nhập/xuất tiếp theo bắt đầu từ ID ${result.n}. ID ! của lệnh % không đổi.`);
+  } catch (error) {
+    console.error('Error in handleSetLedgerIdCommand:', error);
+    await bot.sendMessage(chatId, 'Lỗi khi đặt ID bắt đầu. Vui lòng thử lại.');
+  }
+};
+
 module.exports = {
   handleClearCommand,
+  handleSetLedgerIdCommand,
   handleRateCommand,
   handleExchangeRateCommand,
   handleDualRateCommand,
