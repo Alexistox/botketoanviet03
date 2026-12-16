@@ -1263,42 +1263,47 @@ const handleBillImageReply = async (bot, msg) => {
       return;
     }
     
-    const photo = repliedMsg.photo[repliedMsg.photo.length - 1];
-    const billPhotoMessageId = repliedMsg.message_id;
+    const { listPicAlbumPhotos } = require('../utils/broadcastAlbum');
+    const albumPhotos = await listPicAlbumPhotos(repliedMsg);
+    if (!albumPhotos.length) {
+      bot.sendMessage(chatId, '❌ Không thể tải ảnh!');
+      return;
+    }
 
     await runWithChatAction(bot, chatId, async () => {
-      const fileLink = await getDownloadLink(photo.file_id, process.env.TELEGRAM_BOT_TOKEN);
+      let booked = 0;
+      for (const item of albumPhotos) {
+        try {
+          const fileLink = await getDownloadLink(item.fileId, process.env.TELEGRAM_BOT_TOKEN);
+          if (!fileLink) continue;
+          const imageResponse = await axios.get(fileLink, { responseType: 'arraybuffer' });
+          const billInfo = await extractAmountFromBill(Buffer.from(imageResponse.data));
+          if (!billInfo || !billInfo.amount) continue;
 
-      if (!fileLink) {
-        bot.sendMessage(chatId, '❌ Không thể tải ảnh!');
-        return;
+          const fakeMsg = {
+            ...msg,
+            text: buildPicCommandText(picReply.digit, billInfo.amount, picReply.rateSuffix),
+            reply_to_message: undefined,
+            replyToMessageId: item.messageId
+          };
+
+          if (picReply.digit === '1') {
+            await handlePlusCommand(bot, fakeMsg);
+          } else if (picReply.digit === '2') {
+            await handlePercentCommand(bot, fakeMsg);
+          } else {
+            await handleMinusCommand(bot, fakeMsg);
+          }
+          booked += 1;
+        } catch (itemError) {
+          console.error('Pic album item failed:', item.messageId, itemError.message);
+        }
       }
-
-      const imageResponse = await axios.get(fileLink, { responseType: 'arraybuffer' });
-      const imageBuffer = Buffer.from(imageResponse.data);
-      const billInfo = await extractAmountFromBill(imageBuffer);
-
-      if (!billInfo || !billInfo.amount) {
+      if (!booked) {
         bot.sendMessage(
           chatId,
           '❌ Không thể trích xuất số tiền từ ảnh! Vui lòng thử lại hoặc nhập thủ công.'
         );
-        return;
-      }
-
-      const fakeMsg = {
-        ...msg,
-        text: buildPicCommandText(picReply.digit, billInfo.amount, picReply.rateSuffix),
-        reply_to_message: undefined,
-        replyToMessageId: billPhotoMessageId
-      };
-
-      if (picReply.digit === '1') {
-        await handlePlusCommand(bot, fakeMsg);
-      } else if (picReply.digit === '2') {
-        await handlePercentCommand(bot, fakeMsg);
-      } else {
-        await handleMinusCommand(bot, fakeMsg);
       }
     });
 
