@@ -20,7 +20,7 @@ const {
   resolvePlusXyDefaults,
   resolveMinusXyDefaults
 } = require('../utils/formatter');
-const { sendReportWithReveal } = require('../utils/reportStream');
+const { publishLiveReport, PAYMENT_PAGE_SIZE } = require('../utils/liveReport');
 const { takeNextDepositDisplayId, findDepositTransactionById } = require('../utils/ledgerIds');
 const { getDepositHistory, getPaymentHistory, getCardSummary } = require('./groupCommands');
 const { getButtonsStatus, getInlineKeyboard } = require('./userCommands');
@@ -135,10 +135,10 @@ const handlePlusCommand = async (bot, msg) => {
       const showButtons = await getButtonsStatus(chatId);
       const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
       
-      await sendReportWithReveal(bot, chatId, response, {
+      await publishLiveReport(bot, group, chatId, response, {
         parse_mode: 'HTML',
         reply_markup: keyboard
-      });
+      }, depositData);
       return;
     }
    
@@ -299,10 +299,10 @@ const handlePlusCommand = async (bot, msg) => {
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
       reply_markup: keyboard
-    });
+    }, depositData);
     
   } catch (error) {
     console.error('Error in handlePlusCommand:', error);
@@ -492,10 +492,10 @@ const handleMinusCommand = async (bot, msg) => {
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
       reply_markup: keyboard
-    });
+    }, depositData);
     
   } catch (error) {
     console.error('Error in handleMinusCommand:', error);
@@ -679,10 +679,10 @@ const handlePercentCommand = async (bot, msg) => {
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
       reply_markup: keyboard
-    });
+    }, paymentData, PAYMENT_PAGE_SIZE, 'payment');
     
   } catch (error) {
     console.error('Error in handlePercentCommand:', error);
@@ -895,10 +895,10 @@ const handleSkipCommand = async (bot, msg) => {
       parse_mode: 'Markdown',
       reply_markup: keyboard
     });
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
       reply_markup: keyboard
-    });
+    }, isPaymentId ? paymentData : depositData, isPaymentId ? PAYMENT_PAGE_SIZE : undefined, isPaymentId ? 'payment' : 'deposit');
     
   } catch (error) {
     console.error('Error in handleSkipCommand:', error);
