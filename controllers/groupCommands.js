@@ -673,7 +673,7 @@ const handleSetLedgerIdCommand = async (bot, msg) => {
   const chatId = msg.chat.id;
   const parsed = parseLedgerIdStart(msg.text);
   if (!parsed.ok) {
-    await bot.sendMessage(chatId, 'Cú pháp: /id -1001234567890 100\nGhi ID nhóm trước, rồi số bắt đầu. Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID này. ID ! của lệnh % không đổi.');
+    await bot.sendMessage(chatId, 'Cú pháp: /nid -1001234567890 100\nGhi ID nhóm trước, rồi số bắt đầu. Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID này. ID ! của lệnh % không đổi.');
     return;
   }
   try {

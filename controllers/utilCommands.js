@@ -570,7 +570,7 @@ Reply + /cs [mã tập|ID] [HH:mm] [days] | /cslist | /ds [số|mã ngắn] | al
 /hiddenCards - Xem danh sách thẻ ẩn
 /delete [ID] - Xóa thẻ
 /skip [ID] - Bỏ qua thẻ khi ấn lệnh nhầm hoặc sai
-/id [ID nhóm] [số] - Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID đó; ID ! của % không đổi
+/nid [ID nhóm] [số] - Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID đó; ID ! của % không đổi
 
 *Lệnh quản trị:*
 /op [username] - Thêm người điều hành (cần gói subscription hoặc Admin)
@@ -670,7 +670,7 @@ Phân quyền (tóm tắt):
 - %<số> [mã thẻ] hoặc 下发 <USDT> [mã thẻ] — đánh dấu đã chi / thanh toán
 - /delete <ID> — xóa giao dịch
 - /skip <ID> hoặc 撤回 <ID> — bỏ qua giao dịch nhầm
-- /id <ID nhóm> <n> — giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID n; ID ! của % không đổi
+- /nid <ID nhóm> <n> — giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID n; ID ! của % không đổi
 
 ━━━━━━━━━━━━━━━━━━
 5) Thẻ ngân hàng (Operator)
