@@ -1263,22 +1263,33 @@ const handleBillImageReply = async (bot, msg) => {
       return;
     }
     
-    const { listPicAlbumPhotos } = require('../utils/broadcastAlbum');
+    const { listPicAlbumPhotos, claimAlbumPicPhoto, releaseAlbumPicPhoto } = require('../utils/broadcastAlbum');
     const albumPhotos = await listPicAlbumPhotos(repliedMsg);
     if (!albumPhotos.length) {
       bot.sendMessage(chatId, '❌ Không thể tải ảnh!');
       return;
     }
+    const albumKey = repliedMsg.media_group_id
+      ? [chatId, repliedMsg.media_group_id, userId, picReply.digit, picReply.rateSuffix || ''].join(':')
+      : '';
 
     await runWithChatAction(bot, chatId, async () => {
       let booked = 0;
+      let skippedDup = 0;
       for (const item of albumPhotos) {
+        const claimKey = albumKey ? `${albumKey}:${item.messageId}` : '';
+        if (claimKey && !claimAlbumPicPhoto(claimKey)) {
+          skippedDup += 1;
+          continue;
+        }
+        let keepClaim = false;
         try {
           const fileLink = await getDownloadLink(item.fileId, process.env.TELEGRAM_BOT_TOKEN);
           if (!fileLink) continue;
           const imageResponse = await axios.get(fileLink, { responseType: 'arraybuffer' });
           const billInfo = await extractAmountFromBill(Buffer.from(imageResponse.data));
           if (!billInfo || !billInfo.amount) continue;
+          keepClaim = true;
 
           const fakeMsg = {
             ...msg,
@@ -1296,10 +1307,13 @@ const handleBillImageReply = async (bot, msg) => {
           }
           booked += 1;
         } catch (itemError) {
+          keepClaim = false;
           console.error('Pic album item failed:', item.messageId, itemError.message);
+        } finally {
+          if (claimKey && !keepClaim) releaseAlbumPicPhoto(claimKey);
         }
       }
-      if (!booked) {
+      if (!booked && !skippedDup) {
         bot.sendMessage(
           chatId,
           '❌ Không thể trích xuất số tiền từ ảnh! Vui lòng thử lại hoặc nhập thủ công.'
