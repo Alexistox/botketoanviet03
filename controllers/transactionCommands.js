@@ -12,6 +12,7 @@ const {
   isSingleNumber,
   formatDateUS,
   formatTimeString,
+  formatTimeShort,
   getNumberFormat,
   parseNumberWithUnits,
   preprocessMathExpression,
@@ -19,7 +20,9 @@ const {
   resolvePlusXyDefaults,
   resolveMinusXyDefaults
 } = require('../utils/formatter');
-const { sendReportWithReveal } = require('../utils/reportStream');
+const { attachPerDepositFee } = require('../utils/perDepositFee');
+const { publishLiveReport, PAYMENT_PAGE_SIZE } = require('../utils/liveReport');
+const { takeNextDepositDisplayId, findDepositTransactionById } = require('../utils/ledgerIds');
 const { getDepositHistory, getPaymentHistory, getCardSummary } = require('./groupCommands');
 const { getButtonsStatus, getInlineKeyboard } = require('./userCommands');
 const { getCurrencyForGroup } = require('../utils/permissions');
@@ -27,6 +30,12 @@ const { getCurrencyForGroup } = require('../utils/permissions');
 /** reply_to_message_id khi gọi từ flow bill (msg.replyToMessageId = tin ảnh bill được reply) */
 const billThreadReply = (msg) =>
   msg && msg.replyToMessageId != null ? { reply_to_message_id: msg.replyToMessageId } : {};
+
+/** Tin để link số thứ tự: ảnh gốc nếu lệnh reply vào ảnh, không thì chính tin lệnh. */
+const sourceMessageId = (msg) =>
+  msg && msg.replyToMessageId != null
+    ? String(msg.replyToMessageId)
+    : String(msg.message_id);
 
 /**
  * Xử lý lệnh thêm tiền (+)
@@ -37,7 +46,7 @@ const handlePlusCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn
@@ -116,22 +125,23 @@ const handlePlusCommand = async (bot, msg) => {
       } else {
         // Hiển thị thông tin cũ khi chưa có /d2
         responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+        responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
         responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
         responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
       }
       
       // Format và gửi tin nhắn
+      await attachPerDepositFee(responseData, group);
       const response = formatTelegramMessage(responseData);
       
       // Kiểm tra trạng thái hiển thị buttons
       const showButtons = await getButtonsStatus(chatId);
       const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
       
-      await sendReportWithReveal(bot, chatId, response, {
-      parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+      await publishLiveReport(bot, group, chatId, response, {
+        parse_mode: 'HTML',
+        reply_markup: keyboard
+      }, depositData);
       return;
     }
    
@@ -177,7 +187,7 @@ const handlePlusCommand = async (bot, msg) => {
     let details;
     const amt = formatSmart(amountVND, numberFormat);
     const usdtStr = formatSmart(newUSDT, numberFormat);
-    const timeStr = formatTimeString(new Date());
+    const timeStr = formatTimeShort(new Date());
     if (rateSuffix) {
       details = cardCode
         ? `\`${timeStr}\` *${amt}*${rateSuffix} = *${usdtStr}* (${cardCode}) ${senderLink}`
@@ -189,6 +199,7 @@ const handlePlusCommand = async (bot, msg) => {
     }
     
     // Lưu giao dịch mới
+    const depositDisplayId = await takeNextDepositDisplayId(chatId);
     const transaction = new Transaction({
       chatId: chatId.toString(),
       type: 'deposit',
@@ -203,7 +214,8 @@ const handlePlusCommand = async (bot, msg) => {
       rate: storedRate,
       exchangeRate: yValue,
       timestamp: new Date(),
-      messageId
+      messageId,
+      ...(depositDisplayId != null ? { displayId: depositDisplayId } : {})
     });
     
     await transaction.save();
@@ -274,6 +286,7 @@ const handlePlusCommand = async (bot, msg) => {
     } else {
       // Hiển thị thông tin cũ khi chưa có /d2
       responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+      responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
       responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
       responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
     }
@@ -284,17 +297,17 @@ const handlePlusCommand = async (bot, msg) => {
     }
     
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     
     // Kiểm tra trạng thái hiển thị buttons
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+      reply_markup: keyboard
+    }, depositData);
     
   } catch (error) {
     console.error('Error in handlePlusCommand:', error);
@@ -311,7 +324,7 @@ const handleMinusCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn
@@ -397,7 +410,7 @@ const handleMinusCommand = async (bot, msg) => {
     let details;
     const amt = formatSmart(amountVND, numberFormat);
     const usdtStr = formatSmart(minusUSDT, numberFormat);
-    const timeStr = formatTimeString(new Date());
+    const timeStr = formatTimeShort(new Date());
     if (rateSuffix) {
       details = cardCode
         ? `\`${timeStr}\` -*${amt}*${rateSuffix} = *-${usdtStr}* (${cardCode}) ${senderLink}`
@@ -409,6 +422,7 @@ const handleMinusCommand = async (bot, msg) => {
     }
     
     // Lưu giao dịch mới
+    const withdrawDisplayId = await takeNextDepositDisplayId(chatId);
     const transaction = new Transaction({
       chatId: chatId.toString(),
       type: 'withdraw',
@@ -422,7 +436,8 @@ const handleMinusCommand = async (bot, msg) => {
       rate: wRateValue,
       exchangeRate: wExchangeValue,
       timestamp: new Date(),
-      messageId
+      messageId,
+      ...(withdrawDisplayId != null ? { displayId: withdrawDisplayId } : {})
     });
     
     await transaction.save();
@@ -476,17 +491,17 @@ const handleMinusCommand = async (bot, msg) => {
     };
     
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     
     // Kiểm tra trạng thái hiển thị buttons
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+      reply_markup: keyboard
+    }, depositData);
     
   } catch (error) {
     console.error('Error in handleMinusCommand:', error);
@@ -503,7 +518,7 @@ const handlePercentCommand = async (bot, msg) => {
     const senderName = msg.from.first_name;
     const senderLink = formatSenderMarkdown(senderName, msg.from && msg.from.id);
     const messageText = msg.text;
-    const messageId = msg.message_id.toString();
+    const messageId = sourceMessageId(msg);
     const threadReply = billThreadReply(msg);
 
     // Phân tích tin nhắn - hỗ trợ cả 下发 và % prefix
@@ -576,9 +591,9 @@ const handlePercentCommand = async (bot, msg) => {
     // Tạo chi tiết giao dịch
     let details;
     if (cardCode) {
-      details = `\`${formatTimeString(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} (${cardCode}) ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    *${formatSmart(payUSDT, numberFormat)}*  ${currencyUnit} (${cardCode}) ${senderLink}`;
     } else {
-      details = `\`${formatTimeString(new Date())}\`    [${formatSmart(payUSDT, numberFormat)}](https://t.me/@id7590104666)  ${currencyUnit} ${senderLink}`;
+      details = `\`${formatTimeShort(new Date())}\`    *${formatSmart(payUSDT, numberFormat)}*  ${currencyUnit} ${senderLink}`;
     }
     
     // Lưu giao dịch mới
@@ -654,6 +669,7 @@ const handlePercentCommand = async (bot, msg) => {
     } else {
       // Hiển thị thông tin cũ khi chưa có /d2
       responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+      responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
       responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
       responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
     }
@@ -664,17 +680,17 @@ const handlePercentCommand = async (bot, msg) => {
     }
     
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     
     // Kiểm tra trạng thái hiển thị buttons
     const showButtons = await getButtonsStatus(chatId);
     const keyboard = showButtons ? await getInlineKeyboard(chatId) : null;
     
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+      reply_markup: keyboard
+    }, paymentData, PAYMENT_PAGE_SIZE, 'payment');
     
   } catch (error) {
     console.error('Error in handlePercentCommand:', error);
@@ -748,14 +764,16 @@ const handleSkipCommand = async (bot, msg) => {
       bot.sendMessage(chatId, `Không có giao dịch nào để skip trong bản ghi ${isPaymentId ? 'thanh toán' : 'nạp/rút tiền'}.`);
       return;
     }
-    // Kiểm tra xem ID có hợp lệ không
-    if (id > transactions.length) {
-      bot.sendMessage(chatId, `ID không hợp lệ. Chỉ có ${transactions.length} mục trong bản ghi ${isPaymentId ? 'thanh toán' : 'nạp/rút tiền'}.`);
-      return;
+    let transaction;
+    if (isPaymentId) {
+      if (id > transactions.length) {
+        bot.sendMessage(chatId, `ID không hợp lệ. Chỉ có ${transactions.length} mục trong bản ghi thanh toán.`);
+        return;
+      }
+      transaction = transactions[id - 1];
+    } else {
+      transaction = await findDepositTransactionById(chatId, group, id);
     }
-    
-    // Lấy giao dịch cần skip - vì ID là số thứ tự trong mảng (bắt đầu từ 1), nên cần trừ 1
-    const transaction = transactions[id - 1];
     if (!transaction) {
       bot.sendMessage(chatId, "Không tìm thấy giao dịch cần skip.");
       return;
@@ -873,10 +891,12 @@ const handleSkipCommand = async (bot, msg) => {
     } else {
       // Hiển thị thông tin cũ khi chưa có /d2
       responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+      responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
       responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
       responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
     }
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     // Kiểm tra trạng thái hiển thị buttons
     const showButtons = await getButtonsStatus(chatId);
@@ -885,11 +905,10 @@ const handleSkipCommand = async (bot, msg) => {
       parse_mode: 'Markdown',
       reply_markup: keyboard
     });
-    await sendReportWithReveal(bot, chatId, response, {
+    await publishLiveReport(bot, group, chatId, response, {
       parse_mode: 'HTML',
-      reply_markup: keyboard,
-      ...(typeof threadReply !== 'undefined' ? threadReply : {})
-    });
+      reply_markup: keyboard
+    }, isPaymentId ? paymentData : depositData, isPaymentId ? PAYMENT_PAGE_SIZE : undefined, isPaymentId ? 'payment' : 'deposit');
     
   } catch (error) {
     console.error('Error in handleSkipCommand:', error);

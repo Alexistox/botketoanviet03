@@ -59,6 +59,10 @@ const TransactionSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  displayId: {
+    type: Number,
+    default: null
+  },
   skipped: {
     type: Boolean,
     default: false

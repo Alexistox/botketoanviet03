@@ -409,6 +409,14 @@ const formatDateUS = (date) => {
  * Định dạng thời gian 24h HH:mm:ss (timezone sổ cái Asia/Phnom_Penh).
  * Dùng en-GB + hour/minute/second cố định — tránh locale AM/PM.
  */
+const formatTimeShort = (date) =>
+  date.toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Phnom_Penh',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
 const formatTimeString = (date) => {
   return date.toLocaleTimeString('en-GB', {
     timeZone: 'Asia/Phnom_Penh',
@@ -467,7 +475,10 @@ const markdownFragmentToHtml = (fragment) => {
   s = escapeHtml(s);
   s = s.replace(/\u0001/g, '*');
   s = s.replace(/\u0002([^\u0003]+)\u0003([^\u0004]+)\u0004/g, (_, label, url) => {
-    return `<a href="${decodeURIComponent(url)}">${escapeHtml(decodeURIComponent(label))}</a>`;
+    const href = decodeURIComponent(url);
+    const text = escapeHtml(decodeURIComponent(label));
+    if (/^tg:\/\/user\b/i.test(href)) return text;
+    return `<a href="${href}">${text}</a>`;
   });
   s = s.replace(/\u0005([^\u0006]+)\u0006/g, (_, code) => `<code>${escapeHtml(decodeURIComponent(code))}</code>`);
   s = s.replace(/\u0007([^\u0008]+)\u0008/g, (_, bold) => `<b>${escapeHtml(decodeURIComponent(bold))}</b>`);
@@ -484,7 +495,7 @@ const formatSenderMarkdown = (senderName, userId) => {
   return `[${safeLabel}](tg://user?id=${String(userId)})`;
 };
 
-const newestEntryMarker = (isNewest) => (isNewest ? '<b>📌</b> ' : '');
+const newestEntryMarker = (isNewest) => (isNewest ? '<b>🆕</b> ' : '');
 
 /**
  * Render dòng giao dịch: giờ dùng Date Formatting, phần còn lại Markdown → HTML.
@@ -497,7 +508,7 @@ const formatReportEntryLineHtml = (entry, markerHtml, idLabel, idPrefixed = fals
   let timeHtml = '';
 
   if (ts && !Number.isNaN(ts.getTime())) {
-    timeHtml = formatTelegramDateTimeHtml(ts, '', formatTimeString(ts));
+    timeHtml = formatTelegramDateTimeHtml(ts, '', formatTimeShort(ts));
     rest = timeMatch ? details.slice(timeMatch[0].length) : details.replace(/^\S+\s*/, '');
   } else if (timeMatch) {
     timeHtml = `<code>${escapeHtml(timeMatch[1])}</code>`;
@@ -522,9 +533,9 @@ const formatReportEntryLineHtml = (entry, markerHtml, idLabel, idPrefixed = fals
 /** Bỏ 📌 sau khối giờ; nếu isNewest thì chèn 📌 (Markdown legacy / tương thích). */
 const formatTransactionDetailLine = (details, isNewest) => {
   if (!details || typeof details !== 'string') return details || '';
-  let d = details.replace(/(`[^`]+`)\s*📌\s*/g, '$1 ');
+  let d = details.replace(/(`[^`]+`)\s*(?:📌|🆕)\s*/g, '$1 ');
   if (isNewest) {
-    d = d.replace(/^(`[^`]+`)\s*/, '$1 📌 ');
+    d = d.replace(/^(`[^`]+`)\s*/, '$1 🆕 ');
   }
   return d;
 };
@@ -533,17 +544,66 @@ const formatTransactionDetailLine = (details, isNewest) => {
  * Báo cáo Telegram (HTML + Date Formatting 24h).
  * Giữ nhãn tiếng Việt + nhánh wrate/d2 của botketoanviet03.
  */
+
+function perDepositFeeActive(jsonData) {
+  return !!(jsonData && jsonData.perDepositFeeAmount > 0 && jsonData.perDepositFeeCurrency);
+}
+
+function depositBillCount(jsonData) {
+  if (perDepositFeeActive(jsonData) && jsonData.perDepositFeeCount != null) {
+    return Number(jsonData.perDepositFeeCount) || 0;
+  }
+  if (jsonData.depositData && jsonData.depositData.entries && jsonData.depositData.entries.length > 0) {
+    return jsonData.depositData.totalCount || jsonData.depositData.entries.length;
+  }
+  return 0;
+}
+
+function formatFeeNumber(num, numberFormat) {
+  const text = formatSmart(num, numberFormat || 'comma');
+  if (!String(text).includes('.')) return text;
+  return String(text).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function depositFeeSuffix(jsonData) {
+  if (!perDepositFeeActive(jsonData)) return '';
+  const numberFormat = jsonData.numberFormat || 'comma';
+  const count = depositBillCount(jsonData);
+  const amount = Number(jsonData.perDepositFeeAmount) || 0;
+  const product = amount * count;
+  const amountText = escapeHtml(formatFeeNumber(amount, numberFormat));
+  const productText = escapeHtml(formatFeeNumber(product, numberFormat));
+  if (jsonData.perDepositFeeBlocked) {
+    return `: ${amountText}*${count} = ${productText} VND (cần /d2 trước)`;
+  }
+  if (jsonData.perDepositFeeCurrency === 'VND') {
+    const usdtText = escapeHtml(formatFeeNumber(Number(jsonData.perDepositFeeTotalUsdt) || 0, numberFormat));
+    return `: ${amountText}*${count} = ${productText} VND = ${usdtText}u`;
+  }
+  return `: ${amountText}*${count} = ${productText}u`;
+}
+
+function depositHeaderEnd(jsonData) {
+  const fee = depositFeeSuffix(jsonData);
+  return fee || ':';
+}
+
+function feeDeductionUsdt(jsonData) {
+  if (!perDepositFeeActive(jsonData) || jsonData.perDepositFeeBlocked) return 0;
+  return Number(jsonData.perDepositFeeTotalUsdt) || 0;
+}
+
 const formatTelegramMessage = (jsonData) => {
   let output = '';
   const numberFormat = jsonData.numberFormat || 'comma';
   const unit = escapeHtml(jsonData.currencyUnit || 'USDT');
   const currentDate = new Date();
 
-  output += `<b>Hôm nay ${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>\n`;
+  const dateHtml = `<b>Hôm nay ${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>`;
 
   if (jsonData.depositData && jsonData.depositData.entries && jsonData.depositData.entries.length > 0) {
-    const depositCount = jsonData.depositData.totalCount || jsonData.depositData.entries.length;
-    output += `<b>Tiền đã nạp</b> (${depositCount} Đơn):\n`;
+    const depositCount = depositBillCount(jsonData);
+    output += `${dateHtml} <b>Tiền đã nạp</b> (${depositCount} Đơn)${depositHeaderEnd(jsonData)}\n`;
 
     const sortedDepositEntries = [...jsonData.depositData.entries].sort((a, b) => {
       return new Date(b.timestamp || 0) - new Date(a.timestamp || 0);
@@ -555,7 +615,7 @@ const formatTelegramMessage = (jsonData) => {
     });
     output += '\n';
   } else {
-    output += '<b>Tiền đã nạp</b> (0 Đơn):\n\n';
+    output += `${dateHtml} <b>Tiền đã nạp</b> (${depositBillCount(jsonData)} Đơn)${depositHeaderEnd(jsonData)}\n\n`;
   }
 
   if (jsonData.paymentData && jsonData.paymentData.entries && jsonData.paymentData.entries.length > 0) {
@@ -576,23 +636,40 @@ const formatTelegramMessage = (jsonData) => {
   }
 
   if ((jsonData.wrate > 0 || jsonData.wexchangeRate > 0) && jsonData.wrate !== undefined && jsonData.wexchangeRate !== undefined) {
-    output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
-    output += `<b>Tổng tiền rút</b>: ${escapeHtml(String(jsonData.totalVNDMinus || '0'))} |   ${escapeHtml(String(jsonData.totalUSDTMinus))} ${unit}\n`;
-    output += `Phí: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
-    output += `W-Phí: ${escapeHtml(String(jsonData.wrate))} |  W-Tỷ giá: ${escapeHtml(String(jsonData.wexchangeRate))}\n\n`;
-    output += `<b>USDT đã thanh toán (%)</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
-    output += `<b>Tổng USDT phải trả</b>: ${escapeHtml(String(jsonData.totalUSDTGross))} ${unit}\n`;
-    output += `<b>USDT phải trả còn lại</b>: ${escapeHtml(String(jsonData.remainingUSDTOwed))} ${unit}\n`;
+    const hasDepositTotals =
+      coerceReportNumber(jsonData.totalAmount) !== 0 ||
+      coerceReportNumber(jsonData.totalUSDTPlus) !== 0;
+    if (hasDepositTotals) {
+      output += `<b>Tổng nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus))} ${unit}\n`;
+    }
+    output += `<b>Tổng rút</b>: ${escapeHtml(String(jsonData.totalVNDMinus || '0'))} |   ${escapeHtml(String(jsonData.totalUSDTMinus))} ${unit}\n`;
+    if (hasDepositTotals) {
+      output += `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
+    }
+    output += `Phí rút: ${escapeHtml(String(jsonData.wrate))} |  Tỷ giá rút: ${escapeHtml(String(jsonData.wexchangeRate))}\n\n`;
+    const grossAfterFee = coerceReportNumber(jsonData.totalUSDTGross) - feeDeductionUsdt(jsonData);
+    const paidAfterFee = coerceReportNumber(jsonData.paidUSDT);
+    const owedAfterFee = perDepositFeeActive(jsonData) && !jsonData.perDepositFeeBlocked
+      ? grossAfterFee - paidAfterFee
+      : coerceReportNumber(jsonData.remainingUSDTOwed);
+    output += `<b>USDT cần thanh toán</b>: ${escapeHtml(formatSmart(grossAfterFee, numberFormat))} ${unit}\n`;
+    output += `<b>USDT đã thanh toán</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
+    output += `<b>USDT chưa thanh toán</b>: ${escapeHtml(formatSmart(owedAfterFee, numberFormat))} ${unit}\n`;
   } else {
-    let rateInfo = `Phí: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
+    let rateInfo = `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
     if (jsonData.example) {
       rateInfo += `\nVD: 100000 = ${escapeHtml(String(jsonData.example))} ${unit}`;
     }
     output += `${rateInfo}\n`;
-    output += `<b>Tổng tiền nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}\n`;
-    output += `<b>Tiền phải trả</b>: ${escapeHtml(String(jsonData.totalUSDT))} ${unit}\n`;
+    output += `<b>Tổng nạp💰</b>: ${escapeHtml(String(jsonData.totalAmount))}  |  ${escapeHtml(String(jsonData.totalUSDTPlus != null ? jsonData.totalUSDTPlus : jsonData.totalUSDT))} ${unit}\n`;
+    const simpleShouldPay = coerceReportNumber(jsonData.totalUSDT) - feeDeductionUsdt(jsonData);
+    const simplePaid = coerceReportNumber(jsonData.paidUSDT);
+    const simpleRemain = perDepositFeeActive(jsonData) && !jsonData.perDepositFeeBlocked
+      ? simpleShouldPay - simplePaid
+      : coerceReportNumber(jsonData.remainingUSDT);
+    output += `<b>Tiền phải trả</b>: ${escapeHtml(formatSmart(simpleShouldPay, numberFormat))} ${unit}\n`;
     output += `<b>Tiền đã trả</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
-    output += `<b>Tiền còn lại</b>: ${escapeHtml(String(jsonData.remainingUSDT))} ${unit}\n`;
+    output += `<b>Tiền còn lại</b>: ${escapeHtml(formatSmart(simpleRemain, numberFormat))} ${unit}\n`;
   }
 
   if (jsonData.cards && jsonData.cards.length > 0) {
@@ -655,14 +732,22 @@ const isNeutralExchangeRate = (yValue) => {
   return Number.isFinite(n) && Math.abs(n - 1) < 1e-9;
 };
 
-/** Hậu tố *x/y — ẩn *1 và /1 */
+const SUPERSCRIPT_MAP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '.': '·', '-': '⁻' };
+const SUBSCRIPT_MAP = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉', '.': '.', '-': '₋' };
+
+const toScriptDigits = (value, map) =>
+  String(value).replace(/[0-9.\-]/g, (ch) => map[ch] || ch);
+
+/** Hậu tố x/y: x chỉ số trên, y chỉ số dưới; ẩn phần trung tính (x=1 hoặc y=1). */
 const formatDepositRateSuffix = (rateFactor, yValue) => {
   const xNeutral = isNeutralRateFactor(rateFactor);
   const yNeutral = isNeutralExchangeRate(yValue);
   if (xNeutral && yNeutral) return '';
-  if (xNeutral) return `/${yValue}`;
-  if (yNeutral) return `\\*${rateFactor}`;
-  return `\\*${rateFactor}/${yValue}`;
+  const sup = toScriptDigits(rateFactor, SUPERSCRIPT_MAP);
+  const sub = toScriptDigits(yValue, SUBSCRIPT_MAP);
+  if (xNeutral) return ` ⁄${sub}`;
+  if (yNeutral) return ` ${sup}`;
+  return ` ${sup}⁄${sub}`;
 };
 
 /**
@@ -898,6 +983,7 @@ module.exports = {
   formatTelegramMessage,
   formatDateUS,
   formatTimeString,
+  formatTimeShort,
   formatTelegramDateTimeHtml,
   escapeHtml,
   coerceReportNumber,

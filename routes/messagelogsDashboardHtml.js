@@ -672,7 +672,7 @@ function generateDashboardHTML(token, hoursLeft) {
       msgSortOrder = document.getElementById('msgSort').value || msgSortOrder;
       localStorage.setItem('messagelogs_sort', msgSortOrder);
       let url = '/api/messagelogs?token=' + encodeURIComponent(TOKEN) +
-        '&chatId=' + encodeURIComponent(activeChatId) + '&page=' + page + '&limit=30&sort=' + encodeURIComponent(msgSortOrder);
+        '&chatId=' + encodeURIComponent(activeChatId) + '&page=' + page + '&limit=100&sort=' + encodeURIComponent(msgSortOrder);
       if (msgStartDate) url += '&startDate=' + encodeURIComponent(msgStartDate);
       if (msgEndDate) url += '&endDate=' + encodeURIComponent(msgEndDate);
       if (msgSearchQuery) url += '&q=' + encodeURIComponent(msgSearchQuery);
@@ -852,10 +852,10 @@ function generateDashboardHTML(token, hoursLeft) {
       let html = renderMembersSection(data);
 
       html += '<div class="section-title">' + t('currentRates') + '</div><div class="stat-grid">' +
-        statCard('Rate', fmtRate(g.rate, '%')) +
-        statCard(t('colExchange'), fmtRate(g.exchangeRate)) +
-        statCard('WRate', fmtRate(g.wrate, '%')) +
-        statCard('W' + t('colExchange'), fmtRate(g.wexchangeRate)) +
+        statCard(t('feeIn'), fmtRate(g.rate, '%')) +
+        statCard(t('rateIn'), fmtRate(g.exchangeRate)) +
+        statCard(t('feeOut'), fmtRate(g.wrate, '%')) +
+        statCard(t('rateOut'), fmtRate(g.wexchangeRate)) +
         statCard(t('currency'), escapeHtml(g.currency || 'USDT')) +
         statCard(t('numberFormat'), escapeHtml(g.numberFormat || 'comma')) +
         '</div>';

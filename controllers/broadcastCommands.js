@@ -2,6 +2,15 @@ const BroadcastGroupSet = require('../models/BroadcastGroupSet');
 const BroadcastSavedMessage = require('../models/BroadcastSavedMessage');
 const BroadcastSchedule = require('../models/BroadcastSchedule');
 const { splitTelegramText } = require('../utils/telegramChunks');
+const {
+  normalizeMessageIds,
+  rememberMediaGroup,
+  resolveAlbumMessageIds,
+  copyBroadcastMessages
+} = require('../utils/broadcastAlbum');
+
+const ALBUM_INCOMPLETE =
+  'Album chưa đủ ảnh. Hãy gửi lại cả album trong nhóm để bot thấy mọi ảnh, rồi dùng /cs hoặc /send.';
 
 const SCHEDULE_TZ = 'Asia/Phnom_Penh';
 
@@ -26,6 +35,45 @@ function isCmCommandSource(source) {
 
 function isNumericChatId(s) {
   return /^-?\d+$/.test(String(s).trim());
+}
+
+const G_USAGE =
+  'Cách dùng: /g <mã>\nHoặc: /g <mã> <ID nhóm> [thêm ID nhóm...]\nID nhóm cách nhau bằng khoảng trắng hoặc dấu phẩy.';
+
+/**
+ * /g <tag>
+ * /g <tag> <id>
+ * /g <tag> <id1> <id2> ...
+ * /g <tag> <id1>,<id2>,...
+ * @returns {{ ok: true, tag: string, chatIds: string[] } | { ok: false, error: 'missing_tag' | 'invalid_ids', tag?: string, invalid?: string[] }}
+ */
+function parseBroadcastGCommand(source) {
+  const parts = String(source || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length < 2) {
+    return { ok: false, error: 'missing_tag' };
+  }
+  const tag = parts[1].toLowerCase();
+  if (!tag) {
+    return { ok: false, error: 'missing_tag' };
+  }
+  const tokens = [];
+  for (const part of parts.slice(2)) {
+    for (const piece of String(part).split(',')) {
+      const token = piece.trim();
+      if (token) tokens.push(token);
+    }
+  }
+  if (!tokens.length) {
+    return { ok: true, tag, chatIds: [] };
+  }
+  const invalid = tokens.filter((token) => !isNumericChatId(token));
+  if (invalid.length) {
+    return { ok: false, error: 'invalid_ids', tag, invalid };
+  }
+  return { ok: true, tag, chatIds: [...new Set(tokens)] };
 }
 
 async function removeEmptyGroupSets() {
@@ -84,12 +132,10 @@ const handleBroadcastCm = async (bot, msg) => {
   }
   const code = codeRaw.toLowerCase();
 
-  let fromChatId;
-  let messageId;
+  let sourceMessage;
 
   if (msg.reply_to_message) {
-    fromChatId = msg.reply_to_message.chat.id.toString();
-    messageId = msg.reply_to_message.message_id;
+    sourceMessage = msg.reply_to_message;
   } else {
     const hasMedia = !!(
       msg.photo ||
@@ -103,8 +149,7 @@ const handleBroadcastCm = async (bot, msg) => {
     );
     const cap = msg.caption || '';
     if (hasMedia && isCmCommandSource(cap)) {
-      fromChatId = msg.chat.id.toString();
-      messageId = msg.message_id;
+      sourceMessage = msg;
     } else {
       await bot.sendMessage(
         msg.chat.id,
@@ -114,35 +159,74 @@ const handleBroadcastCm = async (bot, msg) => {
     }
   }
 
+  const album = await resolveAlbumMessageIds(sourceMessage);
+  if (!album.ok) {
+    await bot.sendMessage(msg.chat.id, ALBUM_INCOMPLETE);
+    return;
+  }
+  const messageIds = album.messageIds;
+  const fromChatId = sourceMessage.chat.id.toString();
+  const messageId = messageIds[0];
+
   await BroadcastSavedMessage.findOneAndUpdate(
     { code },
-    { fromChatId, messageId },
+    { fromChatId, messageId, messageIds },
     { upsert: true, new: true }
   );
-  await bot.sendMessage(msg.chat.id, `Đã lưu tin "${code}"。`);
+  const albumNote = messageIds.length > 1 ? ` (album ${messageIds.length} ảnh, kèm chú thích)` : '';
+  await bot.sendMessage(msg.chat.id, `Đã lưu tin "${code}"${albumNote}.`);
 };
 
 /**
  * /g <tag> — thêm nhóm hiện tại vào tập
+ * /g <tag> <id> [id...] — thêm một hoặc nhiều id nhóm vào tập
  */
 const handleBroadcastG = async (bot, msg) => {
   const source = commandSource(msg);
-  const tag = argsAfterCommand(source).toLowerCase();
-  if (!tag) {
-    await bot.sendMessage(msg.chat.id, 'Thiếu mã tập nhóm. Cách dùng: /g <mã>');
+  const parsed = parseBroadcastGCommand(source);
+  if (!parsed.ok) {
+    if (parsed.error === 'invalid_ids') {
+      await bot.sendMessage(
+        msg.chat.id,
+        `ID nhóm không hợp lệ: ${parsed.invalid.join(', ')}.\n${G_USAGE}`
+      );
+      return;
+    }
+    await bot.sendMessage(msg.chat.id, `Thiếu mã tập nhóm. ${G_USAGE}`);
     return;
   }
-  if (msg.chat.type === 'private') {
-    await bot.sendMessage(msg.chat.id, 'Lệnh /g chỉ dùng trong nhóm/siêu nhóm.');
-    return;
+
+  const { tag, chatIds } = parsed;
+  let idsToAdd = chatIds;
+  if (!idsToAdd.length) {
+    if (msg.chat.type === 'private') {
+      await bot.sendMessage(
+        msg.chat.id,
+        `Chat riêng cần ghi ID nhóm. ${G_USAGE}`
+      );
+      return;
+    }
+    idsToAdd = [msg.chat.id.toString()];
   }
-  const chatIdStr = msg.chat.id.toString();
+
   await BroadcastGroupSet.findOneAndUpdate(
     { tag },
-    { $setOnInsert: { tag }, $addToSet: { chatIds: chatIdStr } },
+    { $setOnInsert: { tag }, $addToSet: { chatIds: { $each: idsToAdd } } },
     { upsert: true, new: true }
   );
-  await bot.sendMessage(msg.chat.id, `Đã thêm nhóm này vào tập "${tag}"。`);
+
+  if (!chatIds.length) {
+    await bot.sendMessage(msg.chat.id, `Đã thêm nhóm này vào tập "${tag}".`);
+    return;
+  }
+  if (idsToAdd.length === 1) {
+    await bot.sendMessage(msg.chat.id, `Đã thêm nhóm ${idsToAdd[0]} vào tập "${tag}".`);
+    return;
+  }
+  await bot.sendMessage(
+    msg.chat.id,
+    `Đã thêm ${idsToAdd.length} nhóm vào tập "${tag}":\n${idsToAdd.join('\n')}`
+  );
 };
 
 /**
@@ -151,7 +235,7 @@ const handleBroadcastG = async (bot, msg) => {
 const handleBroadcastGlist = async (bot, msg) => {
   const sets = await BroadcastGroupSet.find().sort({ tag: 1 }).lean();
   if (!sets.length) {
-    await bot.sendMessage(msg.chat.id, 'Chưa có tập nhóm. Trong mỗi nhóm dùng /g <mã> để thêm.');
+    await bot.sendMessage(msg.chat.id, 'Chưa có tập nhóm. Dùng /g <mã> hoặc /g <mã> <ID nhóm> để thêm.');
     return;
   }
   const allIds = sets.flatMap((s) => s.chatIds);
@@ -189,7 +273,12 @@ const handleBroadcastCmlist = async (bot, msg) => {
   for (const row of list) {
     await bot.sendMessage(msg.chat.id, `Mã "${row.code}" — nội dung:`);
     try {
-      await bot.copyMessage(msg.chat.id, row.fromChatId, row.messageId);
+      await copyBroadcastMessages(
+        bot,
+        msg.chat.id,
+        row.fromChatId,
+        normalizeMessageIds(row.messageIds, row.messageId)
+      );
     } catch (e) {
       await bot.sendMessage(
         msg.chat.id,
@@ -209,7 +298,7 @@ async function resolveBroadcastTargets(target) {
     if (!set.chatIds.length) {
       return {
         ok: false,
-        message: `Tập "${tag}" chưa có nhóm. Trong mỗi nhóm đích dùng /g ${tag}。`
+        message: `Tập "${tag}" chưa có nhóm. Trong mỗi nhóm đích dùng /g ${tag}, hoặc dùng /g ${tag} <ID nhóm>.`
       };
     }
     return { ok: true, targets: [...set.chatIds] };
@@ -219,7 +308,7 @@ async function resolveBroadcastTargets(target) {
   }
   return {
     ok: false,
-    message: `未找到Tập "${tag}". Trong nhóm dùng /g ${tag}, hoặc nhập đúng chat ID Telegram (thường âm, dạng -100...).`
+    message: `Không tìm thấy tập "${tag}". Dùng /g ${tag} hoặc /g ${tag} <ID nhóm>, hoặc nhập đúng chat ID Telegram (thường âm, dạng -100...).`
   };
 }
 
@@ -240,7 +329,7 @@ const handleBroadcastSend = async (bot, msg) => {
   }
 
   let fromChatId;
-  let messageId;
+  let messageIds;
 
   if (parts.length === 2) {
     if (!msg.reply_to_message) {
@@ -250,8 +339,13 @@ const handleBroadcastSend = async (bot, msg) => {
       );
       return;
     }
+    const album = await resolveAlbumMessageIds(msg.reply_to_message);
+    if (!album.ok) {
+      await bot.sendMessage(msg.chat.id, ALBUM_INCOMPLETE);
+      return;
+    }
     fromChatId = msg.reply_to_message.chat.id.toString();
-    messageId = msg.reply_to_message.message_id;
+    messageIds = album.messageIds;
   } else {
     const msgCode = parts[1].toLowerCase();
     const saved = await BroadcastSavedMessage.findOne({ code: msgCode });
@@ -260,7 +354,7 @@ const handleBroadcastSend = async (bot, msg) => {
       return;
     }
     fromChatId = saved.fromChatId;
-    messageId = saved.messageId;
+    messageIds = normalizeMessageIds(saved.messageIds, saved.messageId);
   }
 
   const target =
@@ -276,7 +370,7 @@ const handleBroadcastSend = async (bot, msg) => {
   const errors = [];
   for (const tid of targets) {
     try {
-      await bot.copyMessage(tid, fromChatId, messageId);
+      await copyBroadcastMessages(bot, tid, fromChatId, messageIds);
       ok += 1;
     } catch (e) {
       errors.push(`${tid}: ${e.message || e}`);
@@ -360,7 +454,68 @@ function parseHHmm(raw) {
   return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
 }
 
-/** Ngày + giờ hiện tại theo Asia/Phnom_Penh (Campuchia) */
+/**
+ * Parse khung ngày trong tuần: 1=T2 … 7=CN.
+ * Hỗ trợ: 3 | 1-5 | 2,5 | 2.5 | 2:5 | wd/work | we/weekend
+ */
+function parseDaysOfWeek(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return null;
+  if (s === 'wd' || s === 'work') return [1, 2, 3, 4, 5];
+  if (s === 'we' || s === 'weekend') return [6, 7];
+  if (parseHHmm(s)) return null;
+
+  const normalized = s.replace(/[.:]/g, ',');
+  const tokens = normalized.split(',').map((t) => t.trim()).filter(Boolean);
+  if (!tokens.length) return null;
+
+  const days = new Set();
+  for (const tok of tokens) {
+    const range = tok.match(/^([1-7])-([1-7])$/);
+    if (range) {
+      let a = Number(range[1]);
+      let b = Number(range[2]);
+      if (a > b) {
+        const t = a;
+        a = b;
+        b = t;
+      }
+      for (let d = a; d <= b; d += 1) days.add(d);
+      continue;
+    }
+    if (/^[1-7]$/.test(tok)) {
+      days.add(Number(tok));
+      continue;
+    }
+    return null;
+  }
+  if (!days.size) return null;
+  return [...days].sort((a, b) => a - b);
+}
+
+/** Hiển thị: [] → hàng ngày; [1,2,3,4,5] → 1-5 */
+function formatDaysOfWeekLabel(days) {
+  const list = Array.isArray(days) ? [...new Set(days.map(Number))].filter((d) => d >= 1 && d <= 7).sort((a, b) => a - b) : [];
+  if (!list.length) return 'hàng ngày';
+  if (list.length === 7) return 'hàng ngày';
+
+  const ranges = [];
+  let start = list[0];
+  let prev = list[0];
+  for (let i = 1; i < list.length; i += 1) {
+    if (list[i] === prev + 1) {
+      prev = list[i];
+      continue;
+    }
+    ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+    start = list[i];
+    prev = list[i];
+  }
+  ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+  return ranges.join(',');
+}
+
+/** Ngày + giờ + weekday theo Asia/Phnom_Penh. weekday: 1=Mon…7=Sun */
 function getScheduleNowParts(date = new Date()) {
   const fmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: SCHEDULE_TZ,
@@ -377,9 +532,18 @@ function getScheduleNowParts(date = new Date()) {
   }
   let hour = parts.hour;
   if (hour === '24') hour = '00';
+
+  const wdShort = new Intl.DateTimeFormat('en-US', {
+    timeZone: SCHEDULE_TZ,
+    weekday: 'short'
+  }).format(date);
+  const weekdayMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
+  const weekday = weekdayMap[wdShort] || null;
+
   return {
     dateStr: `${parts.year}-${parts.month}-${parts.day}`,
-    timeHHmm: `${hour}:${parts.minute}`
+    timeHHmm: `${hour}:${parts.minute}`,
+    weekday
   };
 }
 
@@ -397,10 +561,18 @@ async function resolveScheduleMessageSource(row) {
     if (!saved) {
       return { ok: false, message: `Không tìm thấy tin "${row.msgCode}"。` };
     }
-    return { ok: true, fromChatId: saved.fromChatId, messageId: saved.messageId };
+    return {
+      ok: true,
+      fromChatId: saved.fromChatId,
+      messageIds: normalizeMessageIds(saved.messageIds, saved.messageId)
+    };
   }
   if (row.fromChatId != null && row.messageId != null) {
-    return { ok: true, fromChatId: String(row.fromChatId), messageId: Number(row.messageId) };
+    return {
+      ok: true,
+      fromChatId: String(row.fromChatId),
+      messageIds: normalizeMessageIds(row.messageIds, row.messageId)
+    };
   }
   return { ok: false, message: 'Lịch thiếu nguồn tin.' };
 }
@@ -429,7 +601,7 @@ async function fireBroadcastSchedule(bot, schedule) {
   const errors = [];
   for (const tid of resolved.targets) {
     try {
-      await bot.copyMessage(tid, source.fromChatId, source.messageId);
+      await copyBroadcastMessages(bot, tid, source.fromChatId, source.messageIds);
       ok += 1;
     } catch (e) {
       errors.push(`${tid}: ${e.message || e}`);
@@ -439,55 +611,85 @@ async function fireBroadcastSchedule(bot, schedule) {
 }
 
 /**
- * /cs <消息代码> <群组代码|ID> <HH:mm>
- * hoặc reply + /cs <群组代码|ID> <HH:mm>
+ * /cs <mã tin> <mã tập|ID> <HH:mm> [days]
+ * hoặc reply + /cs <mã tập|ID> <HH:mm> [days]
+ * days: 1-5 | 3 | 2,5 | 2.5 | 2:5 | wd | we  (1=T2…7=CN)
  */
 const handleBroadcastCs = async (bot, msg) => {
   const source = commandSource(msg);
   const parts = source.split(/\s+/).filter(Boolean);
   const cmd = (parts[0] || '').split('@')[0];
+  const usage =
+    'Cách dùng: /cs <mã tin> <mã tập|ID> <HH:mm> [days]\n' +
+    'Hoặc reply: /cs <mã tập|ID> <HH:mm> [days]\n' +
+    'days (tuỳ chọn): 1-5 / 3 / 2,5 / wd / we (1=T2…7=CN; , . : đều được)\n' +
+    'TZ: Asia/Phnom_Penh (Campuchia)';
+
   if (cmd !== '/cs' || parts.length < 3) {
-    await bot.sendMessage(
-      msg.chat.id,
-      '用法：/cs <消息代码> <群组代码或ID> <HH:mm>\n或回复消息后：/cs <群组代码或ID> <HH:mm>\n时区：Asia/Phnom_Penh（柬埔寨）'
-    );
+    await bot.sendMessage(msg.chat.id, usage);
     return;
   }
 
-  const timeRaw = parts[parts.length - 1];
-  const timeHHmm = parseHHmm(timeRaw);
-  if (!timeHHmm) {
-    await bot.sendMessage(msg.chat.id, 'Giờ không hợp lệ. Dùng HH:mm (vd 09:00).');
+  const rest = parts.slice(1);
+  let daysOfWeek = [];
+  let timeHHmm = null;
+  let middle;
+
+  if (
+    rest.length >= 2 &&
+    parseDaysOfWeek(rest[rest.length - 1]) &&
+    parseHHmm(rest[rest.length - 2])
+  ) {
+    daysOfWeek = parseDaysOfWeek(rest[rest.length - 1]);
+    timeHHmm = parseHHmm(rest[rest.length - 2]);
+    middle = rest.slice(0, -2);
+  } else if (parseHHmm(rest[rest.length - 1])) {
+    timeHHmm = parseHHmm(rest[rest.length - 1]);
+    middle = rest.slice(0, -1);
+  } else {
+    await bot.sendMessage(
+      msg.chat.id,
+      'Giờ hoặc ngày không hợp lệ. Giờ: HH:mm; ngày: 1-5 / 3 / 2,5 / wd / we.'
+    );
     return;
   }
 
   let msgCode = null;
   let fromChatId = null;
   let messageId = null;
+  let messageIds = [];
   let target;
 
-  if (parts.length === 3) {
-    // /cs target HH:mm  (reply)  HOẶC  /cs code target HH:mm cần 4 tokens
-    // parts.length === 3 means: cmd + 2 args → reply form
+  if (middle.length === 1) {
     if (!msg.reply_to_message) {
       await bot.sendMessage(
         msg.chat.id,
-        '请先回复要定时发送的消息，再发送 /cs <群组代码或ID> <HH:mm>；\n或不回复，使用 /cs <消息代码> <群组代码或ID> <HH:mm>。'
+        'Hãy reply tin cần gửi lịch, rồi /cs <mã tập|ID> <HH:mm> [days];\n' +
+          'hoặc không reply: /cs <mã tin> <mã tập|ID> <HH:mm> [days].'
       );
       return;
     }
-    target = parts[1];
+    target = middle[0];
+    const album = await resolveAlbumMessageIds(msg.reply_to_message);
+    if (!album.ok) {
+      await bot.sendMessage(msg.chat.id, ALBUM_INCOMPLETE);
+      return;
+    }
     fromChatId = msg.reply_to_message.chat.id.toString();
-    messageId = msg.reply_to_message.message_id;
-  } else {
-    // /cs code target HH:mm  (parts.length >= 4)
-    msgCode = parts[1].toLowerCase();
-    target = parts.slice(2, -1).join(' ').trim();
+    messageIds = album.messageIds;
+    messageId = messageIds[0];
+  } else if (middle.length >= 2) {
+    msgCode = middle[0].toLowerCase();
+    target = middle.slice(1).join(' ').trim();
     const saved = await BroadcastSavedMessage.findOne({ code: msgCode });
     if (!saved) {
       await bot.sendMessage(msg.chat.id, `Không tìm thấy tin "${msgCode}". Hãy /cm trước.`);
       return;
     }
+    messageIds = normalizeMessageIds(saved.messageIds, saved.messageId);
+  } else {
+    await bot.sendMessage(msg.chat.id, usage);
+    return;
   }
 
   if (!target) {
@@ -501,24 +703,42 @@ const handleBroadcastCs = async (bot, msg) => {
     return;
   }
 
+  const targetTrim = target.trim();
+  // Cùng nguồn tin (msgCode hoặc reply) + cùng target → thay lịch cũ bằng lệnh mới
+  const sourceFilter = msgCode
+    ? { msgCode }
+    : { fromChatId: String(fromChatId), messageId: Number(messageId) };
+  const removed = await BroadcastSchedule.deleteMany({
+    ...sourceFilter,
+    target: targetTrim
+  });
+  const replaced = removed.deletedCount || 0;
+
   const createdBy = msg.from ? String(msg.from.id) : '';
   const row = await BroadcastSchedule.create({
     msgCode,
     fromChatId,
     messageId,
-    target: target.trim(),
+    messageIds,
+    target: targetTrim,
     timeHHmm,
+    daysOfWeek,
     enabled: true,
     lastFiredDate: null,
     createdBy
   });
 
+  const albumNote = messageIds.length > 1 ? ` (album ${messageIds.length} ảnh)` : '';
   const srcLabel = describeScheduleSource(row);
+  const daysLabel = formatDaysOfWeekLabel(daysOfWeek);
+  const replaceNote = replaced
+    ? `\nĐã thay ${replaced} lịch cũ (cùng tin/reply + cùng đích)`
+    : '';
   await bot.sendMessage(
     msg.chat.id,
-    `Đã cài gửi hàng ngày (${SCHEDULE_TZ}）：\n` +
-      `#${row._id.toString().slice(-6)} ${timeHHmm} → ${target} ← ${srcLabel}\n` +
-      `Số nhóm đích: ${resolved.targets.length}`
+    `Đã cài lịch gửi (${SCHEDULE_TZ}):\n` +
+      `#${row._id.toString().slice(-6)} ${timeHHmm} ${daysLabel} → ${targetTrim} ← ${srcLabel}${albumNote}\n` +
+      `Số nhóm đích: ${resolved.targets.length}${replaceNote}`
   );
 };
 
@@ -528,7 +748,10 @@ const handleBroadcastCs = async (bot, msg) => {
 const handleBroadcastCslist = async (bot, msg) => {
   const list = await BroadcastSchedule.find().sort({ timeHHmm: 1, createdAt: 1 }).lean();
   if (!list.length) {
-    await bot.sendMessage(msg.chat.id, 'Chưa có lịch. Cách dùng: /cs <mã tin> <mã tập|ID> <HH:mm>');
+    await bot.sendMessage(
+      msg.chat.id,
+      'Chưa có lịch. Cách dùng: /cs <mã tin> <mã tập|ID> <HH:mm> [days]\ndays vd: 1-5 / 3 / 2,5 / wd / we'
+    );
     return;
   }
   const lines = list.map((row, i) => {
@@ -536,12 +759,13 @@ const handleBroadcastCslist = async (bot, msg) => {
     const short = String(row._id).slice(-6);
     const on = row.enabled === false ? ' [tắt]' : '';
     const last = row.lastFiredDate ? ` last=${row.lastFiredDate}` : '';
-    return `${n}. #${short} ${row.timeHHmm} → ${row.target} ← ${describeScheduleSource(row)}${on}${last}`;
+    const daysLabel = formatDaysOfWeekLabel(row.daysOfWeek);
+    return `${n}. #${short} ${row.timeHHmm} ${daysLabel} → ${row.target} ← ${describeScheduleSource(row)}${on}${last}`;
   });
   await sendTelegramChunks(
     bot,
     msg.chat.id,
-    `Danh sách lịch gửi (${SCHEDULE_TZ}）：\n${lines.join('\n')}\n\nXóa: /ds <số TT> hoặc /ds <mã ngắn>`
+    `Danh sách lịch gửi (${SCHEDULE_TZ}):\n${lines.join('\n')}\n\nXóa: /ds <số TT> hoặc /ds <mã ngắn>`
   );
 };
 
@@ -587,6 +811,7 @@ const handleBroadcastDs = async (bot, msg) => {
 
 module.exports = {
   isCmCommandSource,
+  parseBroadcastGCommand,
   handleBroadcastCm,
   handleBroadcastG,
   handleBroadcastGlist,
@@ -598,8 +823,11 @@ module.exports = {
   handleBroadcastCslist,
   handleBroadcastDs,
   fireBroadcastSchedule,
+  rememberMediaGroup,
   getScheduleNowParts,
   getSaigonNowParts: getScheduleNowParts,
   parseHHmm,
+  parseDaysOfWeek,
+  formatDaysOfWeekLabel,
   SCHEDULE_TZ
 };

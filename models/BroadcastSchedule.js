@@ -19,6 +19,11 @@ const BroadcastScheduleSchema = new mongoose.Schema({
     type: Number,
     default: null
   },
+  /** Album đã reply; rỗng nghĩa là chỉ messageId. Lịch theo msgCode lấy id lúc bắn. */
+  messageIds: {
+    type: [Number],
+    default: []
+  },
   target: {
     type: String,
     required: true,
@@ -28,6 +33,11 @@ const BroadcastScheduleSchema = new mongoose.Schema({
     type: String,
     required: true,
     trim: true
+  },
+  /** 1=Mon … 7=Sun (ISO). [] / missing = mọi ngày trong tuần */
+  daysOfWeek: {
+    type: [Number],
+    default: []
   },
   enabled: {
     type: Boolean,

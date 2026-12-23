@@ -3,9 +3,18 @@ const Transaction = require('../models/Transaction');
 const Card = require('../models/Card');
 const Config = require('../models/Config');
 const { formatSmart, formatRateValue, formatTelegramMessage, formatDateUS, getNumberFormat } = require('../utils/formatter');
+const { attachPerDepositFee } = require('../utils/perDepositFee');
 const { getButtonsStatus, getInlineKeyboard } = require('./userCommands');
 const messages = require('../src/messages/vi');
 const { getCurrencyForGroup } = require('../utils/permissions');
+const {
+  displayedDepositId,
+  setNextDepositId,
+  clearNextDepositId,
+  parseLedgerIdStart
+} = require('../utils/ledgerIds');
+const { clearLiveReportPointer } = require('../utils/liveReport');
+const { isUserOperator } = require('../utils/permissions');
 
 /**
  * Xử lý lệnh clear (上课) - Reset các giá trị về 0
@@ -40,7 +49,9 @@ const handleClearCommand = async (bot, msg) => {
       group.totalUSDTPlus = 0;
       group.totalUSDTMinus = 0;
       group.lastClearDate = new Date();
+      clearNextDepositId(group);
     }
+    clearLiveReportPointer(group);
     
     await group.save();
 
@@ -64,11 +75,11 @@ const handleClearCommand = async (bot, msg) => {
     let rateMessage = "Bắt đầu! ";
     
     if (currentRate > 0 || currentExRate > 0) {
-      rateMessage += `Phí: ${formatRateValue(currentRate)}% | Tỷ giá: ${formatRateValue(currentExRate)}`;
+      rateMessage += `Phí nạp: ${formatRateValue(currentRate)}% | Tỷ giá nạp: ${formatRateValue(currentExRate)}`;
       
-      // Hiển thị W-tỷ giá nếu có
+      // Hiển thị phí/tỷ giá rút nếu có
       if ((group.wrate > 0 || group.wexchangeRate > 0) && group.wrate !== undefined && group.wexchangeRate !== undefined) {
-        rateMessage += `\nW-Phí: ${formatRateValue(group.wrate)}% | W-Tỷ giá: ${formatRateValue(group.wexchangeRate)}`;
+        rateMessage += `\nPhí rút: ${formatRateValue(group.wrate)}% | Tỷ giá rút: ${formatRateValue(group.wexchangeRate)}`;
       }
     } else {
       rateMessage += "Chưa thiết lập tỷ giá. Sử dụng `/d` để thiết lập.";
@@ -179,11 +190,13 @@ const handleRateCommand = async (bot, msg) => {
     } else {
       // Hiển thị thông tin cũ khi chưa có /d2
       responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+      responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
       responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
       responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
     }
     
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     bot.sendMessage(chatId, response, { parse_mode: 'Markdown' });
     
@@ -290,11 +303,13 @@ const handleExchangeRateCommand = async (bot, msg) => {
     } else {
       // Hiển thị thông tin cũ khi chưa có /d2
       responseData.totalUSDT = formatSmart(group.totalUSDT, numberFormat);
+      responseData.totalUSDTPlus = formatSmart(group.totalUSDTPlus, numberFormat);
       responseData.paidUSDT = formatSmart(group.usdtPaid, numberFormat);
       responseData.remainingUSDT = formatSmart(group.remainingUSDT, numberFormat);
     }
     
     // Format và gửi tin nhắn
+    await attachPerDepositFee(responseData, group);
     const response = formatTelegramMessage(responseData);
     bot.sendMessage(chatId, response, { parse_mode: 'Markdown' });
     
@@ -365,7 +380,7 @@ const handleDualRateCommand = async (bot, msg) => {
     await transaction.save();
     
     // Gửi thông báo đơn giản về việc đã thay đổi tỷ giá
-    bot.sendMessage(chatId, `Phí: ${formatRateValue(newRate)}% | Tỷ giá: ${formatRateValue(newExRate)}`, { parse_mode: 'Markdown' });
+    bot.sendMessage(chatId, `Phí nạp: ${formatRateValue(newRate)}% | Tỷ giá nạp: ${formatRateValue(newExRate)}`, { parse_mode: 'Markdown' });
     
   } catch (error) {
     console.error('Error in handleDualRateCommand:', error);
@@ -463,8 +478,8 @@ const handleDualRateCommand2 = async (bot, msg) => {
     
     await transaction.save();
     
-    // Gửi thông báo đơn giản về việc đã thay đổi W-tỷ giá
-    bot.sendMessage(chatId, `W-Phí: ${formatRateValue(newWRate)}% | W-Tỷ giá: ${formatRateValue(newWExRate)}`, { parse_mode: 'Markdown' });
+    // Gửi thông báo đơn giản về việc đã thay đổi phí/tỷ giá rút
+    bot.sendMessage(chatId, `Phí rút: ${formatRateValue(newWRate)}% | Tỷ giá rút: ${formatRateValue(newWExRate)}`, { parse_mode: 'Markdown' });
     
   } catch (error) {
     console.error('Error in handleDualRateCommand2:', error);
@@ -503,7 +518,9 @@ const handleDeleteCommand = async (bot, msg) => {
       group.wrate = 0;
       group.wexchangeRate = 0;
       group.lastClearDate = new Date();
+      clearNextDepositId(group);
     }
+    clearLiveReportPointer(group);
     
     await group.save();
     
@@ -552,7 +569,7 @@ const getDepositHistory = async (chatId) => {
     const totalCount = transactions.length;
     const entries = transactions.map((t, index) => {
       return {
-        id: totalCount - index, // ID theo vị trí thực tế (10, 9, 8, 7, 6...)
+        id: displayedDepositId(t, index, totalCount),
         details: t.details,
         messageId: t.messageId || null,
         chatLink: t.messageId ? `https://t.me/c/${chatId.toString().replace('-100', '')}/${t.messageId}` : null,
@@ -660,8 +677,33 @@ const getCardSummary = async (chatId, numberFormat) => {
   }
 };
 
+const handleSetLedgerIdCommand = async (bot, msg) => {
+  const chatId = msg.chat.id;
+  const parsed = parseLedgerIdStart(msg.text);
+  if (!parsed.ok) {
+    await bot.sendMessage(chatId, 'Cú pháp: /nid -1001234567890 100\nGhi ID nhóm trước, rồi số bắt đầu. Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID này. ID ! của lệnh % không đổi.');
+    return;
+  }
+  try {
+    if (!(await isUserOperator(msg.from.id, parsed.chatId))) {
+      await bot.sendMessage(chatId, 'Bạn không phải người điều hành của nhóm đó.');
+      return;
+    }
+    const result = await setNextDepositId(parsed.chatId, parsed.n);
+    if (!result.ok) {
+      await bot.sendMessage(chatId, `ID phải lớn hơn số nhập/xuất lớn nhất hiện tại là ${result.max}.`);
+      return;
+    }
+    await bot.sendMessage(chatId, `Đã đặt cho nhóm ${parsed.chatId}. Giao dịch nhập/xuất tiếp theo bắt đầu từ ID ${result.n}. ID ! của lệnh % không đổi.`);
+  } catch (error) {
+    console.error('Error in handleSetLedgerIdCommand:', error);
+    await bot.sendMessage(chatId, 'Lỗi khi đặt ID bắt đầu. Vui lòng thử lại.');
+  }
+};
+
 module.exports = {
   handleClearCommand,
+  handleSetLedgerIdCommand,
   handleRateCommand,
   handleExchangeRateCommand,
   handleDualRateCommand,

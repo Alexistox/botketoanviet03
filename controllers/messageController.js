@@ -33,9 +33,15 @@ const {
   normalizeReportChatIdArg,
   handleReportCommand,
   handleHelpCommand,
+  handleHelp3Command,
   handleStartCommand,
   handleFormatCommand
 } = require('./utilCommands');
+
+const {
+  isFeeCommand,
+  handlePerDepositFeeCommand
+} = require('./feeCommands');
 
 const {
   handleImageBankInfo,
@@ -58,6 +64,7 @@ const {
 
 const {
   handleClearCommand,
+  handleSetLedgerIdCommand,
   handleRateCommand,
   handleExchangeRateCommand,
   handleDualRateCommand,
@@ -76,8 +83,16 @@ const {
   handleBroadcastDg,
   handleBroadcastCs,
   handleBroadcastCslist,
-  handleBroadcastDs
+  handleBroadcastDs,
+  rememberMediaGroup
 } = require('./broadcastCommands');
+
+const {
+  handleZ0Command,
+  handleZ1Command,
+  handleZ2Command
+} = require('./p2pPriceCommands');
+
 
 const {
   handleQROnCommand,
@@ -148,6 +163,11 @@ const {
 // Hàm xử lý tin nhắn chính
 const handleMessage = async (bot, msg, cache) => {
   try {
+    try {
+      await rememberMediaGroup(msg);
+    } catch (error) {
+      console.error('Error remembering media group:', error.message);
+    }
     // Log message to database
     await logMessage(msg, process.env.TELEGRAM_BOT_TOKEN, MessageLog);
     
@@ -489,6 +509,11 @@ const handleMessage = async (bot, msg, cache) => {
         return;
       }
 
+      if (messageText === '/help3') {
+        await handleHelp3Command(bot, chatId);
+        return;
+      }
+
       if (messageText === '/plan' || messageText === '/goi') {
         await handlePlanCommand(bot, msg);
         return;
@@ -638,6 +663,11 @@ const handleMessage = async (bot, msg, cache) => {
         return;
       }
       
+      if (messageText === '/nid' || messageText.startsWith('/nid ') || messageText.startsWith('/nid@')) {
+        await handleSetLedgerIdCommand(bot, msg);
+        return;
+      }
+
       if (messageText.startsWith('/skip ')) {
         // Kiểm tra quyền Operator
         if (await isUserOperator(userId, chatId)) {
@@ -658,6 +688,11 @@ const handleMessage = async (bot, msg, cache) => {
         return;
       }
       
+      if (isFeeCommand(messageText)) {
+        await handlePerDepositFeeCommand(bot, msg);
+        return;
+      }
+
       if (messageText.startsWith('/d2 ')) {
         // Kiểm tra quyền Operator
         if (await isUserOperator(userId, chatId)) {
@@ -715,6 +750,21 @@ const handleMessage = async (bot, msg, cache) => {
         else bot.sendMessage(chatId, messages.operatorOnly);
         return;
       }
+
+      // Giá P2P USDT/VND cột mua mức 100tr, bỏ qua thương nhân đầu
+      if (slashFirst === '/z0') {
+        await handleZ0Command(bot, msg);
+        return;
+      }
+      if (slashFirst === '/z1') {
+        await handleZ1Command(bot, msg);
+        return;
+      }
+      if (slashFirst === '/z2') {
+        await handleZ2Command(bot, msg);
+        return;
+      }
+
       
       if (messageText.startsWith('/x ')) {
         // Kiểm tra quyền Operator
@@ -1229,42 +1279,61 @@ const handleBillImageReply = async (bot, msg) => {
       return;
     }
     
-    const photo = repliedMsg.photo[repliedMsg.photo.length - 1];
-    const billPhotoMessageId = repliedMsg.message_id;
+    const { listPicAlbumPhotos, claimAlbumPicPhoto, releaseAlbumPicPhoto } = require('../utils/broadcastAlbum');
+    const albumPhotos = await listPicAlbumPhotos(repliedMsg);
+    if (!albumPhotos.length) {
+      bot.sendMessage(chatId, '❌ Không thể tải ảnh!');
+      return;
+    }
+    const albumKey = repliedMsg.media_group_id
+      ? [chatId, repliedMsg.media_group_id, userId, picReply.digit, picReply.rateSuffix || ''].join(':')
+      : '';
 
     await runWithChatAction(bot, chatId, async () => {
-      const fileLink = await getDownloadLink(photo.file_id, process.env.TELEGRAM_BOT_TOKEN);
+      let booked = 0;
+      let skippedDup = 0;
+      for (const item of albumPhotos) {
+        const claimKey = albumKey ? `${albumKey}:${item.messageId}` : '';
+        if (claimKey && !claimAlbumPicPhoto(claimKey)) {
+          skippedDup += 1;
+          continue;
+        }
+        let keepClaim = false;
+        try {
+          const fileLink = await getDownloadLink(item.fileId, process.env.TELEGRAM_BOT_TOKEN);
+          if (!fileLink) continue;
+          const imageResponse = await axios.get(fileLink, { responseType: 'arraybuffer' });
+          const billInfo = await extractAmountFromBill(Buffer.from(imageResponse.data));
+          if (!billInfo || !billInfo.amount) continue;
+          keepClaim = true;
 
-      if (!fileLink) {
-        bot.sendMessage(chatId, '❌ Không thể tải ảnh!');
-        return;
+          const fakeMsg = {
+            ...msg,
+            text: buildPicCommandText(picReply.digit, billInfo.amount, picReply.rateSuffix),
+            reply_to_message: undefined,
+            replyToMessageId: item.messageId
+          };
+
+          if (picReply.digit === '1') {
+            await handlePlusCommand(bot, fakeMsg);
+          } else if (picReply.digit === '2') {
+            await handlePercentCommand(bot, fakeMsg);
+          } else {
+            await handleMinusCommand(bot, fakeMsg);
+          }
+          booked += 1;
+        } catch (itemError) {
+          keepClaim = false;
+          console.error('Pic album item failed:', item.messageId, itemError.message);
+        } finally {
+          if (claimKey && !keepClaim) releaseAlbumPicPhoto(claimKey);
+        }
       }
-
-      const imageResponse = await axios.get(fileLink, { responseType: 'arraybuffer' });
-      const imageBuffer = Buffer.from(imageResponse.data);
-      const billInfo = await extractAmountFromBill(imageBuffer);
-
-      if (!billInfo || !billInfo.amount) {
+      if (!booked && !skippedDup) {
         bot.sendMessage(
           chatId,
           '❌ Không thể trích xuất số tiền từ ảnh! Vui lòng thử lại hoặc nhập thủ công.'
         );
-        return;
-      }
-
-      const fakeMsg = {
-        ...msg,
-        text: buildPicCommandText(picReply.digit, billInfo.amount, picReply.rateSuffix),
-        reply_to_message: undefined,
-        replyToMessageId: billPhotoMessageId
-      };
-
-      if (picReply.digit === '1') {
-        await handlePlusCommand(bot, fakeMsg);
-      } else if (picReply.digit === '2') {
-        await handlePercentCommand(bot, fakeMsg);
-      } else {
-        await handleMinusCommand(bot, fakeMsg);
       }
     });
 
