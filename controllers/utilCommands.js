@@ -571,6 +571,7 @@ Reply + /cs [mã tập|ID] [HH:mm] [days] | /cslist | /ds [số|mã ngắn] | al
 /hiddenCards - Xem danh sách thẻ ẩn
 /delete [ID] - Xóa thẻ
 /skip [ID] - Bỏ qua thẻ khi ấn lệnh nhầm hoặc sai
+Trong ô chat, gõ @tênbot 36 hoặc @tênbot !2 để xem link tin gốc của ID đó. Chỉ operator của nhóm thấy kết quả; chữ đang gõ không gửi vào nhóm. Nhiều nhóm thì gõ thêm mã nhóm, ví dụ @tênbot -100... 36
 /nid [ID nhóm] [số] - Giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID đó; ID ! của % không đổi
 
 *Lệnh quản trị:*
@@ -671,6 +672,7 @@ Phân quyền (tóm tắt):
 - %<số> [mã thẻ] hoặc 下发 <USDT> [mã thẻ] — đánh dấu đã chi / thanh toán
 - /delete <ID> — xóa giao dịch
 - /skip <ID> hoặc 撤回 <ID> — bỏ qua giao dịch nhầm
+- Trong ô chat, gõ @tênbot 36 hoặc @tênbot !2 để xem link tin gốc của ID đó. Chỉ operator của nhóm thấy kết quả; chữ đang gõ không gửi vào nhóm. Nhiều nhóm thì gõ thêm mã nhóm, ví dụ @tênbot -100... 36
 - /nid <ID nhóm> <n> — giao dịch nhập/xuất tiếp theo của nhóm đó bắt đầu từ ID n; ID ! của % không đổi
 
 ━━━━━━━━━━━━━━━━━━

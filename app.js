@@ -13,6 +13,7 @@ const ExcelJS = require('exceljs');
 // Import controllers và utils
 const { handleMessage } = require('./controllers/messageController');
 const { handleInlineButtonCallback } = require('./controllers/userCommands');
+const { handleInlineLedgerQuery } = require('./controllers/inlineLedgerLookup');
 const { handleSubscriptionCallback } = require('./controllers/subscriptionCommands');
 const { handleMyChatMember, noteGroupMigration } = require('./controllers/adminJoinPrompt');
 const { connectDB } = require('./config/db');
@@ -85,6 +86,11 @@ bot.on('callback_query', async (callbackQuery) => {
   } catch (error) {
     console.error('Error handling callback query:', error);
   }
+});
+
+// Inline: @bot 36 hoặc @bot !2 trả link tin gốc, không gửi lệnh vào nhóm.
+bot.on('inline_query', async (inlineQuery) => {
+  await handleInlineLedgerQuery(bot, inlineQuery);
 });
 
 // Webhook for Telegram
