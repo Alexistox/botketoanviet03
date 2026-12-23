@@ -37,6 +37,45 @@ function isNumericChatId(s) {
   return /^-?\d+$/.test(String(s).trim());
 }
 
+const G_USAGE =
+  'Cách dùng: /g <mã>\nHoặc: /g <mã> <ID nhóm> [thêm ID nhóm...]\nID nhóm cách nhau bằng khoảng trắng hoặc dấu phẩy.';
+
+/**
+ * /g <tag>
+ * /g <tag> <id>
+ * /g <tag> <id1> <id2> ...
+ * /g <tag> <id1>,<id2>,...
+ * @returns {{ ok: true, tag: string, chatIds: string[] } | { ok: false, error: 'missing_tag' | 'invalid_ids', tag?: string, invalid?: string[] }}
+ */
+function parseBroadcastGCommand(source) {
+  const parts = String(source || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length < 2) {
+    return { ok: false, error: 'missing_tag' };
+  }
+  const tag = parts[1].toLowerCase();
+  if (!tag) {
+    return { ok: false, error: 'missing_tag' };
+  }
+  const tokens = [];
+  for (const part of parts.slice(2)) {
+    for (const piece of String(part).split(',')) {
+      const token = piece.trim();
+      if (token) tokens.push(token);
+    }
+  }
+  if (!tokens.length) {
+    return { ok: true, tag, chatIds: [] };
+  }
+  const invalid = tokens.filter((token) => !isNumericChatId(token));
+  if (invalid.length) {
+    return { ok: false, error: 'invalid_ids', tag, invalid };
+  }
+  return { ok: true, tag, chatIds: [...new Set(tokens)] };
+}
+
 async function removeEmptyGroupSets() {
   await BroadcastGroupSet.deleteMany({ chatIds: { $size: 0 } });
 }
@@ -140,25 +179,54 @@ const handleBroadcastCm = async (bot, msg) => {
 
 /**
  * /g <tag> — thêm nhóm hiện tại vào tập
+ * /g <tag> <id> [id...] — thêm một hoặc nhiều id nhóm vào tập
  */
 const handleBroadcastG = async (bot, msg) => {
   const source = commandSource(msg);
-  const tag = argsAfterCommand(source).toLowerCase();
-  if (!tag) {
-    await bot.sendMessage(msg.chat.id, 'Thiếu mã tập nhóm. Cách dùng: /g <mã>');
+  const parsed = parseBroadcastGCommand(source);
+  if (!parsed.ok) {
+    if (parsed.error === 'invalid_ids') {
+      await bot.sendMessage(
+        msg.chat.id,
+        `ID nhóm không hợp lệ: ${parsed.invalid.join(', ')}.\n${G_USAGE}`
+      );
+      return;
+    }
+    await bot.sendMessage(msg.chat.id, `Thiếu mã tập nhóm. ${G_USAGE}`);
     return;
   }
-  if (msg.chat.type === 'private') {
-    await bot.sendMessage(msg.chat.id, 'Lệnh /g chỉ dùng trong nhóm/siêu nhóm.');
-    return;
+
+  const { tag, chatIds } = parsed;
+  let idsToAdd = chatIds;
+  if (!idsToAdd.length) {
+    if (msg.chat.type === 'private') {
+      await bot.sendMessage(
+        msg.chat.id,
+        `Chat riêng cần ghi ID nhóm. ${G_USAGE}`
+      );
+      return;
+    }
+    idsToAdd = [msg.chat.id.toString()];
   }
-  const chatIdStr = msg.chat.id.toString();
+
   await BroadcastGroupSet.findOneAndUpdate(
     { tag },
-    { $setOnInsert: { tag }, $addToSet: { chatIds: chatIdStr } },
+    { $setOnInsert: { tag }, $addToSet: { chatIds: { $each: idsToAdd } } },
     { upsert: true, new: true }
   );
-  await bot.sendMessage(msg.chat.id, `Đã thêm nhóm này vào tập "${tag}"。`);
+
+  if (!chatIds.length) {
+    await bot.sendMessage(msg.chat.id, `Đã thêm nhóm này vào tập "${tag}".`);
+    return;
+  }
+  if (idsToAdd.length === 1) {
+    await bot.sendMessage(msg.chat.id, `Đã thêm nhóm ${idsToAdd[0]} vào tập "${tag}".`);
+    return;
+  }
+  await bot.sendMessage(
+    msg.chat.id,
+    `Đã thêm ${idsToAdd.length} nhóm vào tập "${tag}":\n${idsToAdd.join('\n')}`
+  );
 };
 
 /**
@@ -167,7 +235,7 @@ const handleBroadcastG = async (bot, msg) => {
 const handleBroadcastGlist = async (bot, msg) => {
   const sets = await BroadcastGroupSet.find().sort({ tag: 1 }).lean();
   if (!sets.length) {
-    await bot.sendMessage(msg.chat.id, 'Chưa có tập nhóm. Trong mỗi nhóm dùng /g <mã> để thêm.');
+    await bot.sendMessage(msg.chat.id, 'Chưa có tập nhóm. Dùng /g <mã> hoặc /g <mã> <ID nhóm> để thêm.');
     return;
   }
   const allIds = sets.flatMap((s) => s.chatIds);
@@ -230,7 +298,7 @@ async function resolveBroadcastTargets(target) {
     if (!set.chatIds.length) {
       return {
         ok: false,
-        message: `Tập "${tag}" chưa có nhóm. Trong mỗi nhóm đích dùng /g ${tag}。`
+        message: `Tập "${tag}" chưa có nhóm. Trong mỗi nhóm đích dùng /g ${tag}, hoặc dùng /g ${tag} <ID nhóm>.`
       };
     }
     return { ok: true, targets: [...set.chatIds] };
@@ -240,7 +308,7 @@ async function resolveBroadcastTargets(target) {
   }
   return {
     ok: false,
-    message: `未找到Tập "${tag}". Trong nhóm dùng /g ${tag}, hoặc nhập đúng chat ID Telegram (thường âm, dạng -100...).`
+    message: `Không tìm thấy tập "${tag}". Dùng /g ${tag} hoặc /g ${tag} <ID nhóm>, hoặc nhập đúng chat ID Telegram (thường âm, dạng -100...).`
   };
 }
 
@@ -743,6 +811,7 @@ const handleBroadcastDs = async (bot, msg) => {
 
 module.exports = {
   isCmCommandSource,
+  parseBroadcastGCommand,
   handleBroadcastCm,
   handleBroadcastG,
   handleBroadcastGlist,
