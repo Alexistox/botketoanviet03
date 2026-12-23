@@ -559,6 +559,7 @@ Gửi biểu thức có biến: gia * 2 + 500k
 
 *Broadcast / lịch gửi (Operator):*
 /g [mã] /glist /dg — quản lý tập nhóm
+/g [mã] [ID nhóm] [thêm ID nhóm...] — thêm một hoặc nhiều ID nhóm vào tập
 /cm [mã] /cmlist /dm [mã] — lưu tin
 /send [mã tin] [mã tập|ID] — gửi ngay (hoặc reply + /send …)
 /cs [mã tin] [mã tập|ID] [HH:mm] [days] — lịch gửi (TZ Asia/Phnom_Penh)
@@ -740,6 +741,7 @@ Phân quyền (tóm tắt):
 13) Broadcast & lịch gửi cố định (Operator)
 Tập nhóm:
 - /g <mã> — thêm nhóm hiện tại vào tập
+- /g <mã> <ID nhóm> [thêm ID nhóm...] — thêm một hoặc nhiều ID nhóm vào tập (cách nhau bằng khoảng trắng hoặc dấu phẩy, dùng được trong chat riêng)
 - /glist — liệt kê tập (ID + tên nhóm)
 - /dg — gỡ nhóm hiện tại khỏi mọi tập
 - /dg <ID> — gỡ ID khỏi mọi tập
