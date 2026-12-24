@@ -36,6 +36,8 @@ const cache = new NodeCache({ stdTTL: 21600 }); // Cache in 6 hours
 // Khởi tạo ứng dụng Express
 const app = express();
 app.use(express.json());
+// Các trang này hiện sổ của mọi nhóm mà không có đăng nhập, nên không phục vụ ra ngoài. Link /report vẫn dùng token.
+app.use(['/groups', '/api/groups'], (req, res) => res.status(404).send('Not found'));
 app.use('/', messageLogRoutes);
 app.use('/', reportRoutes);
 
