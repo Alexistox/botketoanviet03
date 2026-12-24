@@ -17,7 +17,7 @@ function buildReportSkeleton(html) {
     /<b>已下发<\/b>/.test(line) ||
     /^已入账/.test(line.trim()) ||
     (/^已下发/.test(line.trim()) && !/应下发|未下发|已下发\s*:/.test(line)) ||
-    /<b>Số đơn<\/b>/.test(line) ||
+    /\(\d+ Đơn\)/.test(line) ||
     /<b>Đã thanh toán<\/b>/.test(line);
 
   const isSummaryLine = (line) =>

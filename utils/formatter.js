@@ -603,7 +603,7 @@ const formatTelegramMessage = (jsonData) => {
 
   if (jsonData.depositData && jsonData.depositData.entries && jsonData.depositData.entries.length > 0) {
     const depositCount = depositBillCount(jsonData);
-    output += `${dateHtml} <b>Số đơn</b> (${depositCount} Đơn)${depositHeaderEnd(jsonData)}\n`;
+    output += `${dateHtml} (${depositCount} Đơn)${depositHeaderEnd(jsonData)}\n`;
 
     const sortedDepositEntries = [...jsonData.depositData.entries].sort((a, b) => {
       return new Date(b.timestamp || 0) - new Date(a.timestamp || 0);
@@ -615,10 +615,13 @@ const formatTelegramMessage = (jsonData) => {
     });
     output += '\n';
   } else {
-    output += `${dateHtml} <b>Số đơn</b> (${depositBillCount(jsonData)} Đơn)${depositHeaderEnd(jsonData)}\n\n`;
+    output += `${dateHtml} (${depositBillCount(jsonData)} Đơn)${depositHeaderEnd(jsonData)}\n\n`;
   }
 
-  if (jsonData.paymentData && jsonData.paymentData.entries && jsonData.paymentData.entries.length > 0) {
+  const hasPaymentEntries = !!(jsonData.paymentData && jsonData.paymentData.entries && jsonData.paymentData.entries.length > 0);
+  // Chưa thanh toán gì thì bỏ các dòng đã/chưa thanh toán cho gọn: "chưa" bằng đúng "cần"
+  const hasPayments = hasPaymentEntries || coerceReportNumber(jsonData.paidUSDT) !== 0;
+  if (hasPaymentEntries) {
     const paymentCount = jsonData.paymentData.totalCount || jsonData.paymentData.entries.length;
     output += `<b>Đã thanh toán</b> (${paymentCount} Đơn):\n`;
 
@@ -631,8 +634,6 @@ const formatTelegramMessage = (jsonData) => {
       output += `${formatReportEntryLineHtml(entry, newestEntryMarker(index === 0), `!${entry.id}`, false)}\n`;
     });
     output += '\n';
-  } else {
-    output += '<b>Đã thanh toán</b> (0 Đơn):\n\n';
   }
 
   if ((jsonData.wrate > 0 || jsonData.wexchangeRate > 0) && jsonData.wrate !== undefined && jsonData.wexchangeRate !== undefined) {
@@ -653,8 +654,10 @@ const formatTelegramMessage = (jsonData) => {
       ? grossAfterFee - paidAfterFee
       : coerceReportNumber(jsonData.remainingUSDTOwed);
     output += `<b>USDT cần thanh toán</b>: ${escapeHtml(formatSmart(grossAfterFee, numberFormat))} ${unit}\n`;
-    output += `<b>USDT đã thanh toán</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
-    output += `<b>USDT chưa thanh toán</b>: ${escapeHtml(formatSmart(owedAfterFee, numberFormat))} ${unit}\n`;
+    if (hasPayments) {
+      output += `<b>USDT đã thanh toán</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
+      output += `<b>USDT chưa thanh toán</b>: ${escapeHtml(formatSmart(owedAfterFee, numberFormat))} ${unit}\n`;
+    }
   } else {
     let rateInfo = `Phí nạp: ${escapeHtml(String(jsonData.rate))} |  Tỷ giá nạp: ${escapeHtml(String(jsonData.exchangeRate))}\n`;
     if (jsonData.example) {
@@ -668,8 +671,10 @@ const formatTelegramMessage = (jsonData) => {
       ? simpleShouldPay - simplePaid
       : coerceReportNumber(jsonData.remainingUSDT);
     output += `<b>Tiền phải trả</b>: ${escapeHtml(formatSmart(simpleShouldPay, numberFormat))} ${unit}\n`;
-    output += `<b>Tiền đã trả</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
-    output += `<b>Tiền còn lại</b>: ${escapeHtml(formatSmart(simpleRemain, numberFormat))} ${unit}\n`;
+    if (hasPayments) {
+      output += `<b>Tiền đã trả</b>: ${escapeHtml(String(jsonData.paidUSDT))} ${unit}\n`;
+      output += `<b>Tiền còn lại</b>: ${escapeHtml(formatSmart(simpleRemain, numberFormat))} ${unit}\n`;
+    }
   }
 
   if (jsonData.cards && jsonData.cards.length > 0) {
