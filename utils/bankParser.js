@@ -1,4 +1,4 @@
-const { parseNumberWithUnits } = require('./formatter');
+const { parseNumberWithUnits, normalizeExtractedMoneyToken } = require('./formatter');
 
 /**
  * Parse thông tin từ tin nhắn thông báo chuyển tiền ngân hàng
@@ -19,7 +19,8 @@ const parseBankTransferMessage = (message) => {
     // - Nội dung CK: ACB;20991331;NGUYEN MINH TAM chuyen tien GD 477795-071225 12:57:48
     {
       name: 'standard_format',
-      regex: /(?:tiền vào|tiền ra|số tiền):\s*[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)/i,
+      // Nhãn Việt, Trung hoặc song ngữ "Tiền vào / 收入:". Không thêm 余额 / số dư.
+      regex: /(?:tiền vào|tiền ra|số tiền|收入|支出|入账|出账|入款|出款|收款|付款|转入|转出|金额)(?:\s*\/\s*[^\s:：\/]+)?\s*[:：]\s*[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)/gi,
       description: 'Standard bank notification format'
     },
     
@@ -29,7 +30,7 @@ const parseBankTransferMessage = (message) => {
     // Amount: 2,500,000 VND
     {
       name: 'amount_format',
-      regex: /(?:amount|số tiền|money):\s*[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)/i,
+      regex: /(?:amount|số tiền|money):\s*[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)/gi,
       description: 'Amount format'
     },
     
@@ -38,19 +39,20 @@ const parseBankTransferMessage = (message) => {
     // +1.5tr VND
     {
       name: 'simple_format',
-      regex: /^[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)\s*$/i,
+      // Cả dạng "+1.000.000 đ · ACB ..." ở đầu tin
+      regex: /^\s*[+\-]?([0-9,\.]+(?:[kmtr]+\d*)?)\s*(?:đ|vnd|vnđ|d)\s*(?:$|·)/gi,
       description: 'Simple amount format'
     }
   ];
 
   // Thử từng pattern
   for (const pattern of patterns) {
-    const match = message.match(pattern.regex);
-    if (match && match[1]) {
+    // Duyệt mọi chỗ khớp: mẫu ghi "Tiền vào: 0 đ" rồi mới tới "Tiền ra: 1.000.000 đ"
+    for (const match of message.matchAll(pattern.regex)) {
       const amountString = match[1].trim();
       
-      // Parse số tiền sử dụng hàm parseNumberWithUnits
-      const amount = parseNumberWithUnits(amountString);
+      // Chuẩn hóa trước: tin ngân hàng ghi 1.000.000 hoặc 500.000 với dấu chấm là hàng nghìn
+      const amount = parseNumberWithUnits(normalizeExtractedMoneyToken(amountString));
       
       if (!isNaN(amount) && amount > 0) {
         return {

@@ -599,11 +599,11 @@ const formatTelegramMessage = (jsonData) => {
   const unit = escapeHtml(jsonData.currencyUnit || 'USDT');
   const currentDate = new Date();
 
-  const dateHtml = `<b>Hôm nay ${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>`;
+  const dateHtml = `<b>${formatTelegramDateTimeHtml(currentDate, 'd', formatDateUS(currentDate))}</b>`;
 
   if (jsonData.depositData && jsonData.depositData.entries && jsonData.depositData.entries.length > 0) {
     const depositCount = depositBillCount(jsonData);
-    output += `${dateHtml} <b>Tiền đã nạp</b> (${depositCount} Đơn)${depositHeaderEnd(jsonData)}\n`;
+    output += `${dateHtml} <b>Số đơn</b> (${depositCount} Đơn)${depositHeaderEnd(jsonData)}\n`;
 
     const sortedDepositEntries = [...jsonData.depositData.entries].sort((a, b) => {
       return new Date(b.timestamp || 0) - new Date(a.timestamp || 0);
@@ -615,7 +615,7 @@ const formatTelegramMessage = (jsonData) => {
     });
     output += '\n';
   } else {
-    output += `${dateHtml} <b>Tiền đã nạp</b> (${depositBillCount(jsonData)} Đơn)${depositHeaderEnd(jsonData)}\n\n`;
+    output += `${dateHtml} <b>Số đơn</b> (${depositBillCount(jsonData)} Đơn)${depositHeaderEnd(jsonData)}\n\n`;
   }
 
   if (jsonData.paymentData && jsonData.paymentData.entries && jsonData.paymentData.entries.length > 0) {
