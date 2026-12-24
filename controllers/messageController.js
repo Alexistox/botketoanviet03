@@ -49,6 +49,14 @@ const {
 } = require('./profitCommands');
 
 const {
+  isOtherBotMessage,
+  handleBotNotice,
+  isAlreadyAutoBooked,
+  isAutoCommand,
+  handleAutoCommand
+} = require('./autoLedger');
+
+const {
   handleImageBankInfo,
   handleReplyImageBankInfo
 } = require('./imageCommands');
@@ -102,8 +110,8 @@ const {
 const {
   handleQROnCommand,
   handleQROffCommand,
-  handlePicOnCommand,
-  handlePicOffCommand
+  handlePicCommand,
+  isPicModeEnabled
 } = require('./userCommands');
 
 const {
@@ -182,6 +190,12 @@ const handleMessage = async (bot, msg, cache) => {
     if (debugMsg.caption) debugMsg.caption = redactBdsdContent(debugMsg.caption);
     console.log('Received message:', JSON.stringify(debugMsg, null, 2));
     
+    // Tin của bot khác không bao giờ được chạy như lệnh, chỉ dùng để tự ghi sổ
+    if (isOtherBotMessage(msg)) {
+      await handleBotNotice(bot, msg);
+      return;
+    }
+
     // Lấy thông tin cơ bản từ tin nhắn
     const chatId = msg.chat.id;
     const userId = msg.from.id;
@@ -593,13 +607,8 @@ const handleMessage = async (bot, msg, cache) => {
       }
       
       // Lệnh xử lý ảnh bill
-      if (messageText === '/pic on') {
-        await handlePicOnCommand(bot, msg);
-        return;
-      }
-      
-      if (messageText === '/pic off') {
-        await handlePicOffCommand(bot, msg);
+      if (messageText.startsWith('/pic ')) {
+        await handlePicCommand(bot, msg);
         return;
       }
 
@@ -695,6 +704,11 @@ const handleMessage = async (bot, msg, cache) => {
       
       if (isFeeCommand(messageText)) {
         await handlePerDepositFeeCommand(bot, msg);
+        return;
+      }
+
+      if (isAutoCommand(messageText)) {
+        await handleAutoCommand(bot, msg);
         return;
       }
 
@@ -1080,6 +1094,12 @@ const handleBankTransferReply = async (bot, msg) => {
       return;
     }
 
+    // Tin đã tự ghi sổ: không ghi thêm lần nữa
+    if (picReply.digit !== '2' && (await isAlreadyAutoBooked(msg))) {
+      bot.sendMessage(chatId, 'Giao dịch này đã được tự ghi sổ. Muốn ghi lại thì /skip giao dịch đó trước.');
+      return;
+    }
+
     const bankInfo = parseBankTransferMessage(repliedBody);
     if (!bankInfo) {
       bot.sendMessage(chatId, '❌ Không đọc được số tiền từ tin nhắn này.', {
@@ -1276,8 +1296,7 @@ const handleBillImageReply = async (bot, msg) => {
     }
     
     // Kiểm tra xem chế độ pic có bật không
-    const picModeConfig = await Config.findOne({ key: `pic_mode_${chatId}` });
-    if (!picModeConfig || !picModeConfig.value) {
+    if (!(await isPicModeEnabled(chatId))) {
       bot.sendMessage(chatId, "");
       return;
     }

@@ -1507,62 +1507,61 @@ const handleQROffCommand = async (bot, msg) => {
   }
 };
 
-/**
- * Xử lý lệnh /pic on - bật chế độ xử lý ảnh bill
- */
-const handlePicOnCommand = async (bot, msg) => {
-  try {
-    const chatId = msg.chat.id;
-    const userId = msg.from.id;
-    
-    // Kiểm tra quyền Operator
-    if (!(await isUserOperator(userId, chatId))) {
-      bot.sendMessage(chatId, messages.operatorOnly);
-      return;
-    }
-    
-    // Lưu trạng thái pic mode vào Config
-    await Config.findOneAndUpdate(
-      { key: `pic_mode_${chatId}` },
-      { 
-        key: `pic_mode_${chatId}`,
-        value: true,
-        description: 'Picture bill processing mode',
-        updatedBy: userId.toString()
-      },
-      { upsert: true }
-    );
-    
-    bot.sendMessage(chatId, "✅ Đã bật chế độ xử lý ảnh bill!\n\n📋 Hướng dẫn:\n• Reply \"1\" vào ảnh bill → Tự động thực hiện lệnh +[số tiền]\n• Reply \"2\" vào ảnh bill → Tự động thực hiện lệnh %[số tiền]\n• Reply \"3\" vào ảnh bill → Tự động thực hiện lệnh -[số tiền]\n\nSử dụng /pic off để tắt chế độ này.", { parse_mode: 'Markdown' });
-    
-  } catch (error) {
-    console.error('Error in handlePicOnCommand:', error);
-    bot.sendMessage(chatId, "");
-  }
+const picModeKey = (chatId) => `pic_mode_${chatId}`;
+
+/** Bật/tắt chế độ xử lý ảnh bill của một nhóm. */
+const setPicMode = async (chatId, enabled, userId) => {
+  await Config.findOneAndUpdate(
+    { key: picModeKey(chatId) },
+    { $set: { value: enabled, description: 'Picture bill processing mode', updatedBy: String(userId) } },
+    { upsert: true }
+  );
 };
 
-/**
- * Xử lý lệnh /pic off - tắt chế độ xử lý ảnh bill
- */
-const handlePicOffCommand = async (bot, msg) => {
+const isPicModeEnabled = async (chatId) => {
+  const config = await Config.findOne({ key: picModeKey(chatId) });
+  return Boolean(config && config.value);
+};
+
+/** Tên nhóm để người gõ lệnh từ xa biết mình đang chỉnh nhóm nào. */
+const getGroupTitle = async (bot, group) => {
+  const chat = await bot.getChat(group.chatId).catch(() => null);
+  return (chat && chat.title) || '';
+};
+
+/** /pic [ID nhóm] on|off. Có ID thì gõ được từ chat riêng hoặc nhóm khác, theo quyền ở nhóm đích. */
+const handlePicCommand = async (bot, msg) => {
+  const replyChatId = String(msg.chat.id);
   try {
-    const chatId = msg.chat.id;
-    const userId = msg.from.id;
-    
-    // Kiểm tra quyền Operator
-    if (!(await isUserOperator(userId, chatId))) {
-      bot.sendMessage(chatId, messages.operatorOnly);
+    const { normalizeReportChatIdArg } = require('./utilCommands');
+    const args = msg.text.trim().toLowerCase().split(/\s+/).slice(1);
+    const hasId = /^-?\d+$/.test(args[0] || '');
+    const chatId = hasId ? normalizeReportChatIdArg(args.shift()) : replyChatId;
+    if (!(await isUserOperator(msg.from.id, chatId))) {
+      await bot.sendMessage(replyChatId, hasId ? '⛔ Chỉ operator hoặc admin của nhóm đó mới dùng được lệnh này.' : messages.operatorOnly);
       return;
     }
-    
-    // Xóa trạng thái pic mode
-    await Config.findOneAndDelete({ key: `pic_mode_${chatId}` });
-    
-    bot.sendMessage(chatId, "❌ Đã tắt chế độ xử lý ảnh bill!");
-    
+    let title = '';
+    if (hasId) {
+      const group = await Group.findOne({ chatId });
+      if (!group) {
+        await bot.sendMessage(replyChatId, 'Không có dữ liệu của nhóm này, hãy kiểm tra lại ID.');
+        return;
+      }
+      title = `Nhóm: ${await getGroupTitle(bot, group)} (${chatId})\n`;
+    }
+    if (args.length !== 1 || !['on', 'off'].includes(args[0])) {
+      await bot.sendMessage(replyChatId, 'Cú pháp: /pic on hoặc /pic off\nChỉnh nhóm khác: /pic <ID nhóm> on|off');
+      return;
+    }
+    const enabled = args[0] === 'on';
+    await setPicMode(chatId, enabled, msg.from.id);
+    await bot.sendMessage(replyChatId, title + (enabled
+      ? '✅ Đã bật chế độ xử lý ảnh bill!\n\n📋 Hướng dẫn:\n• Reply "1" vào ảnh bill → Tự động thực hiện lệnh +[số tiền]\n• Reply "2" vào ảnh bill → Tự động thực hiện lệnh %[số tiền]\n• Reply "3" vào ảnh bill → Tự động thực hiện lệnh -[số tiền]\n\nSử dụng /pic off để tắt chế độ này.'
+      : '❌ Đã tắt chế độ xử lý ảnh bill!'));
   } catch (error) {
-    console.error('Error in handlePicOffCommand:', error);
-    bot.sendMessage(chatId, "");
+    console.error('Error in handlePicCommand:', error);
+    await bot.sendMessage(replyChatId, 'Xử lý lệnh /pic bị lỗi. Vui lòng thử lại sau.');
   }
 };
 
@@ -1598,6 +1597,8 @@ module.exports = {
   handleRemoveCommand,
   handleQROnCommand,
   handleQROffCommand,
-  handlePicOnCommand,
-  handlePicOffCommand
+  handlePicCommand,
+  setPicMode,
+  isPicModeEnabled,
+  getGroupTitle
 }; 

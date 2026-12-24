@@ -602,6 +602,8 @@ Trong ô chat, gõ @tênbot 36 hoặc @tênbot !2 để xem link tin gốc của
 *Lệnh xử lý ảnh bill:*
 /pic on - Bật chế độ xử lý ảnh bill tự động
 /pic off - Tắt chế độ xử lý ảnh bill tự động
+/pic [ID nhóm] on - Chỉnh nhóm khác từ chat riêng
+/auto - Tự ghi sổ từ thông báo của bot Tiền về (vd /auto in on, /auto out on, /auto test on, /auto off). Chat riêng: /auto [ID nhóm] in on
 • Reply "1" / "1*12" / "1*x/y" vào ảnh bill → +[số]*phí% (nạp)
 • Reply "2" vào ảnh bill → %[số tiền] (thanh toán)
 • Reply "3" / "3*12" vào ảnh bill → -[số]*phí% (rút, mặc định /d2)
@@ -691,7 +693,8 @@ Phân quyền (tóm tắt):
 ━━━━━━━━━━━━━━━━━━
 6) QR / ảnh bill / OCR
 - /qr on | /qr off — bật/tắt tạo QR VietQR từ tin chuyển khoản
-- /pic on | /pic off — chế độ xử lý ảnh bill
+- /auto in on | /auto out on — tự ghi tiền vào / tiền ra từ bot Tiền về; /auto test on: tin thử cũng vào sổ; /auto off: tắt hết; /auto: xem trạng thái. Bật thì /pic cũng tự bật. Chỉnh nhóm khác: /auto <ID nhóm> in on
+- /pic on | /pic off — chế độ xử lý ảnh bill (nhóm khác: /pic <ID nhóm> on)
   Reply vào ảnh:
   • 1 / 1*12 / 1*x/y → lệnh + (nạp, phí % theo giao dịch)
   • 2 → lệnh % (thanh toán)

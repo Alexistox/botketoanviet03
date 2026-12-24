@@ -18,6 +18,8 @@ const { handleSubscriptionCallback } = require('./controllers/subscriptionComman
 const { handleMyChatMember, noteGroupMigration } = require('./controllers/adminJoinPrompt');
 const { connectDB } = require('./config/db');
 const { seedSubscriptionPlans } = require('./services/subscriptionSeed');
+const { handleGroupMigration, waitForGroupMigration } = require('./services/groupMigration');
+const { startAutoNoticeServer } = require('./services/autoNoticeServer');
 const { startUsdtWatcher } = require('./services/tronUsdtWatcher');
 const { startBroadcastScheduleWatcher } = require('./services/broadcastScheduleWatcher');
 const Group = require('./models/Group');
@@ -53,12 +55,18 @@ connectDB().then(async () => {
 }).catch((err) => {
   console.error('MongoDB connection failed:', err.message);
 });
+// Nhận giao dịch thẳng từ bot "Tiền về" (/auto)
+startAutoNoticeServer(bot);
 const messages = require('./src/messages/vi');
 
 // Xử lý tin nhắn
 bot.on('message', async (msg) => {
-  if (noteGroupMigration(msg)) return;
   try {
+    if (noteGroupMigration(msg)) {
+      await handleGroupMigration(bot, msg);
+      return;
+    }
+    await waitForGroupMigration(msg.chat.id);
     await handleMessage(bot, msg, cache);
   } catch (error) {
     console.error('Error handling message:', error);

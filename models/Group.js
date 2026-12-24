@@ -110,6 +110,25 @@ const GroupSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // /auto: tự ghi sổ từ tin của bot "Tiền về". Mặc định tắt.
+  autoNoticeIn: {
+    type: Boolean,
+    default: false
+  },
+  autoNoticeOut: {
+    type: Boolean,
+    default: false
+  },
+  // /auto test on: tin thử cũng được ghi vào sổ
+  autoNoticeTest: {
+    type: Boolean,
+    default: false
+  },
+  // Người bật /auto: chỉ tự ghi khi gói của người này còn hạn
+  autoNoticeBy: {
+    type: String,
+    default: null
+  },
   perDepositFeeAmount: {
     type: Number,
     default: null
