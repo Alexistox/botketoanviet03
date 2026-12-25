@@ -7,6 +7,9 @@ const { getNumberFormat: getGroupNumberFormat } = require('../utils/formatter');
 const { resolveReportDisplayName } = require('../utils/reportDisplayName');
 const { generateReportDashboardHTML } = require('./reportDashboardHtml');
 const { resolveReportDateRange } = require('../utils/reportHistory');
+const { checkProfitLink } = require('../utils/profitLink');
+const { buildProfitSessions, feePerOrder } = require('../utils/profitSessions');
+const { generateProfitTableHTML } = require('./profitTableHtml');
 
 function deniedPage(title, message) {
   return `<!DOCTYPE html>
@@ -66,6 +69,53 @@ router.get('/report/:chatId', async (req, res) => {
   } catch (error) {
     console.error('Error in report route:', error);
     res.status(500).send(deniedPage('❌ Lỗi máy chủ', 'Lỗi tạo báo cáo. Thử lại.'));
+  }
+});
+
+/**
+ * GET /loi/:chatId - Bảng lời theo phiên (link ký riêng, 24h). Chỉ đọc.
+ */
+router.get('/loi/:chatId', async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'DENY' });
+  try {
+    const { chatId } = req.params;
+    const { exp, sig } = req.query;
+    const state = checkProfitLink(chatId, exp, sig);
+    if (state !== 'ok') {
+      return res.status(403).send(deniedPage(
+        state === 'expired' ? 'Link đã hết hạn' : 'Không mở được bảng lời',
+        'Gửi lại /loi trong bot để lấy link mới'
+      ));
+    }
+
+    const group = await Group.findOne({ chatId }).lean();
+    if (!group) return res.status(404).send(deniedPage('Không có dữ liệu', 'Bot không còn sổ của nhóm này'));
+
+    const [transactions, unit, displayName] = await Promise.all([
+      Transaction.find({ chatId, skipped: { $ne: true } }).sort({ timestamp: 1 }).lean(),
+      Config.findOne({ key: `CURRENCY_UNIT_${chatId}` }).lean(),
+      resolveReportDisplayName(group, chatId)
+    ]);
+    const range = resolveReportDateRange(req.query.from, req.query.to);
+    const price = Number(req.query.price);
+    const fee = feePerOrder(group);
+    res.send(generateProfitTableHTML({
+      rows: buildProfitSessions(transactions, group, range),
+      chatId,
+      displayName,
+      unit: unit ? unit.value : 'USDT',
+      price: Number.isFinite(price) && price > 0 ? price : 0,
+      exp,
+      sig,
+      from: range.from,
+      to: range.to,
+      rangeInvalid: range.invalid,
+      feeBlocked: fee.blocked,
+      hasFee: fee.usdt > 0
+    }));
+  } catch (error) {
+    console.error('Error in profit table route:', error);
+    res.status(500).send(deniedPage('Lỗi máy chủ', 'Không tạo được bảng lời. Thử lại sau.'));
   }
 });
 

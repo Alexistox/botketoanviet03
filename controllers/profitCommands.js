@@ -3,6 +3,7 @@ const { isUserOperator } = require('../utils/permissions');
 const { getNumberFormat } = require('../utils/formatter');
 const { attachPerDepositFee } = require('../utils/perDepositFee');
 const { parseUsdtPrice, calculateProfit, formatProfitMessage } = require('../utils/profitReport');
+const { buildProfitUrl } = require('../utils/profitLink');
 const { normalizeReportChatIdArg } = require('./utilCommands');
 
 const USAGE = 'Cú pháp: /loi <giá USDT>. Ví dụ: /loi 26500 hoặc /loi -1001234567890 26500';
@@ -67,7 +68,10 @@ async function handleProfitCommand(bot, msg) {
       numberFormat: await getNumberFormat(targetChatId),
       title: targetChatId === String(replyChatId) ? '' : `Nhóm ${targetChatId}`
     });
-    await bot.sendMessage(replyChatId, text, { parse_mode: 'HTML' });
+    await bot.sendMessage(replyChatId, text, {
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: [[{ text: '📊 Mở bảng lời theo phiên', url: buildProfitUrl(targetChatId, price) }]] }
+    });
   } catch (error) {
     console.error('Error in handleProfitCommand:', error);
     await bot.sendMessage(replyChatId, 'Lỗi khi tính lời. Thử lại sau.');

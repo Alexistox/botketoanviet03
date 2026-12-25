@@ -559,7 +559,7 @@ Gửi biểu thức có biến: gia * 2 + 500k
 +[số tiền] hoặc +[số]*[phí%]/[tỷ giá] (vd +14000*12) — phí riêng giao dịch đó
 %[số tiền] (thanh toán) nếu sau số tiền có kí tự thì bot sẽ tính riêng theo số tiền vào từng thẻ.
 -[số tiền] hoặc -[số]*[phí%]/[tỷ giá] (vd -14000*12, mặc định /d2)
-/loi [giá usdt] - Tính lời từ lần 上课 gần nhất (vd /loi 26500). Chat riêng: /loi [ID nhóm] [giá usdt]
+/loi [giá usdt] - Tính lời từ lần 上课 gần nhất (vd /loi 26500). Chat riêng: /loi [ID nhóm] [giá usdt]. Nút dưới báo cáo mở bảng lời từng phiên, chọn được ngày
 
 *Broadcast / lịch gửi (Operator):*
 /g [mã] /glist /dg — quản lý tập nhóm
