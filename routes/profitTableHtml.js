@@ -27,7 +27,7 @@ function clientMain(data, calculate) {
   function draw() {
     const common = parse($('price').value);
     $('price').classList.toggle('sai', !common && Boolean($('price').value.trim()));
-    const total = { received: 0, receivedUsdt: 0, withdrawn: 0, withdrawnUsdt: 0, feeUsdt: 0, payable: 0, profit: 0, profitVnd: 0 };
+    const total = { received: 0, receivedUsdt: 0, withdrawn: 0, withdrawnUsdt: 0, feeUsdt: 0, payable: 0, profitBeforeFee: 0, profit: 0, profitVnd: 0 };
     let missing = 0;
     data.rows.forEach((row) => {
       const tr = $(`p${row.n}`);
@@ -35,28 +35,28 @@ function clientMain(data, calculate) {
       const own = parse(input.value);
       input.classList.toggle('sai', Boolean(input.value.trim()) && !own);
       input.classList.toggle('rieng', Boolean(own));
-      input.placeholder = common ? show(common, 6) : '';
-      const price = input.value.trim() ? own : common;
+      input.classList.toggle('gan', Boolean(row.price) && !own);
+      input.placeholder = row.price || common ? show(row.price || common, 6) : '';
+      const price = input.value.trim() ? own : row.price || common;
       const cell = (name) => tr.querySelector(`[data-c=${name}]`);
       if (!price) {
         missing += 1;
-        ['profit', 'profitVnd', 'margin'].forEach((name) => { cell(name).textContent = '—'; cell(name).className = 'num'; });
+        ['profitBeforeFee', 'profit', 'profitVnd'].forEach((name) => { cell(name).textContent = '—'; cell(name).className = 'num'; });
         return;
       }
       const r = calculate(row, price, { perDepositFeeTotalUsdt: row.feeUsdt });
+      put(cell('profitBeforeFee'), r.profitBeforeFee, true);
       put(cell('profit'), r.profit, true);
       put(cell('profitVnd'), r.profitVnd, true);
-      cell('margin').textContent = r.marginPercent == null ? '—' : `${show(r.marginPercent)}%`;
       Object.keys(total).forEach((name) => { total[name] += r[name]; });
     });
-    ['profit', 'profitVnd'].forEach((name) => document.querySelectorAll(`[data-t=${name}]`).forEach((el) => {
+    ['profitBeforeFee', 'profit', 'profitVnd'].forEach((name) => document.querySelectorAll(`[data-t=${name}]`).forEach((el) => {
       el.textContent = show(total[name]);
       el.classList.toggle('lo', round(total[name], 2) < 0);
       el.classList.toggle('loi', round(total[name], 2) >= 0);
     }));
-    const margin = document.querySelector('[data-t=margin]');
-    if (margin) margin.textContent = total.received > 0 ? `${show((total.profitVnd / total.received) * 100)}%` : '—';
-    $('thieu').textContent = missing && !common && !$('price').value.trim() ? 'Nhập giá USDT chung để tính lời.' : missing ? `${missing} phiên chưa có giá USDT hợp lệ nên chưa cộng vào tổng lời.` : '';
+    $('phi').textContent = show(total.feeUsdt);
+    $('thieu').textContent = missing && !common && !$('price').value.trim() ? `${missing} phiên chưa có giá. Nhập giá USDT chung để tính lời các phiên này.` : missing ? `${missing} phiên chưa có giá USDT hợp lệ nên chưa cộng vào tổng lời.` : '';
     // Giữ giá đang nhập khi đổi khoảng ngày
     if (common) {
       $('gia').value = common;
@@ -92,7 +92,7 @@ th,td{border-right:1px solid #d5dbd8;border-bottom:1px solid #d5dbd8;padding:6px
 thead th{position:sticky;top:0;z-index:2;background:#217346;color:#fff;font-weight:600}
 tbody tr:nth-child(even) td{background:#f6faf8}td:first-child,th:first-child{position:sticky;left:0;z-index:1;background:#e9efec;text-align:center}
 tbody tr:nth-child(even) td:first-child{background:#e9efec}thead th:first-child{z-index:3;background:#217346}
-th.num,td.num{text-align:right}td input{width:84px;min-height:32px;padding:3px 6px;text-align:right;background:#fffbe6}td input.rieng{border-color:#b7791f;font-weight:600}
+th.num,td.num{text-align:right}td input{width:84px;min-height:32px;padding:3px 6px;text-align:right;background:#fffbe6}td input.gan{background:#e2f0e8;border-color:#217346}td input.gan::placeholder{color:#17552f;opacity:1;font-weight:600}td input.rieng{border-color:#b7791f;font-weight:600}
 input.sai{border-color:#b42318;background:#fdecea}tfoot td{position:sticky;bottom:0;background:#dbe9e1!important;font-weight:700;border-top:2px solid #217346}
 .loi{color:#17693a}.lo{color:#b42318}.note{color:#57606a;font-size:13px;margin:10px 0 0;max-width:80ch}.warn{color:#b42318;margin:8px 0}.empty{padding:28px;text-align:center;color:#57606a}`;
 
@@ -125,8 +125,8 @@ function generateProfitTableHTML({ rows, chatId, displayName, unit = 'USDT', pri
   const payable = (row) => row.totalUSDTPlus - row.totalUSDTMinus - row.feeUsdt;
   const num = (value) => `<td class="num">${fixed(value)}</td>`;
   const body = rows.map((row) => `<tr id="p${row.n}"><td>${row.n}</td><td>${row.start ? when(row.start) : 'Đầu sổ'}${row.partial ? ' *' : ''}</td>
-<td><input inputmode="decimal" autocomplete="off" aria-label="Giá USDT phiên ${row.n}"></td><td class="num" data-c="profit"></td><td class="num" data-c="profitVnd"></td><td class="num" data-c="margin"></td>
-${num(row.orders)}${num(row.totalVNDPlus)}${num(row.totalUSDTPlus)}${num(row.totalVNDMinus)}${num(row.totalUSDTMinus)}${num(row.feeUsdt)}${num(payable(row))}<td>${row.end ? when(row.end) : 'Đang mở'}</td></tr>`).join('\n');
+<td><input inputmode="decimal" autocomplete="off" aria-label="Giá USDT phiên ${row.n}"></td><td class="num" data-c="profitBeforeFee"></td><td class="num" data-c="profit"></td>${num(row.feeUsdt)}<td class="num" data-c="profitVnd"></td>
+${num(row.orders)}${num(row.totalVNDPlus)}${num(row.totalUSDTPlus)}${num(row.totalVNDMinus)}${num(row.totalUSDTMinus)}${num(payable(row))}<td>${row.end ? when(row.end) : 'Đang mở'}</td></tr>`).join('\n');
   const u = e(unit);
   const data = JSON.stringify({ chatId: String(chatId), rows }).replace(/</g, '\\u003c');
 
@@ -134,15 +134,15 @@ ${num(row.orders)}${num(row.totalVNDPlus)}${num(row.totalUSDTPlus)}${num(row.tot
 <html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Bảng lời · ${e(displayName)}</title><style>${STYLE}</style></head><body><main>
 <h1>Bảng lời theo phiên</h1><p class="sub">${e(displayName)}</p>
-<div class="bar"><label>Giá USDT chung<input id="price" inputmode="decimal" autocomplete="off" placeholder="26,500" value="${price > 0 ? attr(price.toLocaleString('en-US', { maximumFractionDigits: 6 })) : ''}"${price > 0 ? '' : ' autofocus'}></label><button type="button" id="xoa">Dùng giá chung cho mọi phiên</button></div>
+<div class="bar"><label>Giá cho phiên chưa có giá<input id="price" inputmode="decimal" autocomplete="off" placeholder="26,500" value="${price > 0 ? attr(price.toLocaleString('en-US', { maximumFractionDigits: 6 })) : ''}"${price > 0 ? '' : ' autofocus'}></label><button type="button" id="xoa">Xóa giá tự nhập trên bảng</button></div>
 <div class="bar">${presets().map(([label, f, t]) => `<a data-range href="${link(f, t)}"${f === from && t === to ? ' aria-current="true"' : ''}>${label}</a>`).join('')}</div>
 <form class="bar" method="get"><input type="hidden" name="price" id="gia" value="${attr(price)}"><input type="hidden" name="exp" value="${attr(exp)}"><input type="hidden" name="sig" value="${attr(sig)}">
 <label>Từ ngày<input type="date" name="from" value="${attr(from)}"></label><label>Đến ngày<input type="date" name="to" value="${attr(to)}"></label><button class="main">Xem</button></form>
 ${rangeInvalid ? '<p class="warn">Ngày không hợp lệ. Hãy chọn lại.</p>' : ''}
-<p class="tong">Tổng lời ${rows.length} phiên: <b data-t="profit"></b> ${u} · <b data-t="profitVnd"></b> VND</p><p class="warn" id="thieu"></p>
-<div class="wrap">${rows.length ? `<table><thead><tr><th>#</th><th>Bắt đầu</th><th>Giá USDT</th><th class="num">Lời ${u}</th><th class="num">Lời VND</th><th class="num">Tỷ lệ</th><th class="num">Số đơn</th><th class="num">Nhận VND</th><th class="num">Nhận ${u}</th><th class="num">Rút VND</th><th class="num">Rút ${u}</th><th class="num">Phí đơn ${u}</th><th class="num">Cần thanh toán ${u}</th><th>Kết thúc</th></tr></thead>
-<tbody>${body}</tbody><tfoot><tr><td></td><td>Tổng cộng</td><td></td><td class="num" data-t="profit"></td><td class="num" data-t="profitVnd"></td><td class="num" data-t="margin"></td>${num(sum('orders'))}${num(sum('totalVNDPlus'))}${num(sum('totalUSDTPlus'))}${num(sum('totalVNDMinus'))}${num(sum('totalUSDTMinus'))}${num(sum('feeUsdt'))}${num(rows.reduce((t, r) => t + payable(r), 0))}<td></td></tr></tfoot></table>` : '<p class="empty">Không có giao dịch trong khoảng thời gian này.</p>'}</div>
-<p class="note">Phiên cũ có giá khác thì nhập vào ô vàng của phiên đó. Giá nhập chỉ lưu trên trình duyệt này, không đổi sổ của bot.</p>
+<p class="tong">Tổng lời ${rows.length} phiên: <b data-t="profit"></b> ${u} · <b data-t="profitVnd"></b> VND</p><p class="sub">Chưa tính phí đơn: <b data-t="profitBeforeFee"></b> ${u} · Phí đơn: <span id="phi"></span> ${u}</p><p class="warn" id="thieu"></p>
+<div class="wrap">${rows.length ? `<table><thead><tr><th>#</th><th>Bắt đầu</th><th>Giá USDT</th><th class="num">Lời chưa phí đơn</th><th class="num">Lời ${u}</th><th class="num">Phí đơn ${u}</th><th class="num">Lời VND</th><th class="num">Số đơn</th><th class="num">Nhận VND</th><th class="num">Nhận ${u}</th><th class="num">Rút VND</th><th class="num">Rút ${u}</th><th class="num">Cần thanh toán ${u}</th><th>Kết thúc</th></tr></thead>
+<tbody>${body}</tbody><tfoot><tr><td></td><td>Tổng cộng</td><td></td><td class="num" data-t="profitBeforeFee"></td><td class="num" data-t="profit"></td>${num(sum('feeUsdt'))}<td class="num" data-t="profitVnd"></td>${num(sum('orders'))}${num(sum('totalVNDPlus'))}${num(sum('totalUSDTPlus'))}${num(sum('totalVNDMinus'))}${num(sum('totalUSDTMinus'))}${num(rows.reduce((t, r) => t + payable(r), 0))}<td></td></tr></tfoot></table>` : '<p class="empty">Không có giao dịch trong khoảng thời gian này.</p>'}</div>
+<p class="note">Ô xanh là giá đã gõ bằng /loi trong phiên hoặc trong ngày đó. Ô vàng chưa có giá, đang dùng giá ở trên cùng. Muốn dùng giá khác thì nhập vào ô của phiên đó; giá nhập ở đây chỉ lưu trên trình duyệt này, không đổi sổ của bot.</p>
 ${rows.some((row) => row.partial) ? '<p class="note">* Phiên này chỉ tính các giao dịch nằm trong khoảng ngày đang chọn.</p>' : ''}
 ${hasFee ? '<p class="note">Phí mỗi đơn của mọi phiên tính theo mức phí hiện tại của nhóm.</p>' : ''}
 ${feeBlocked ? '<p class="warn">Phí mỗi đơn bằng VND cần /d2 trước nên chưa tính vào lời.</p>' : ''}

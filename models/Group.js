@@ -137,6 +137,11 @@ const GroupSchema = new mongoose.Schema({
     type: String,
     enum: ['USDT', 'VND', null],
     default: null
+  },
+  // Giá USDT đã gõ trong /loi <giá>; bảng lời lấy lại theo phiên và theo ngày
+  profitPrices: {
+    type: [{ _id: false, price: Number, at: Date, by: { type: String, default: '' } }],
+    default: undefined
   }
 }, { timestamps: true });
 

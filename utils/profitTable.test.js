@@ -93,6 +93,12 @@ test('trang web: chặn link sai, hiện bảng, an toàn với tên nhóm', asy
   assert.doesNotMatch(text, /Nhóm <A>/);
   assert.equal(text.match(/<tr id="p/g).length, 2);
   assert.match(text, /20\/12\/2026/);
+  assert.match(text, /Lời USDT<\/th><th class="num">Phí đơn USDT<\/th><th class="num">Lời VND/);
+  assert.doesNotMatch(text, /Tỷ lệ/);
+  // Số ô ở đầu bảng, từng dòng và dòng tổng phải bằng nhau để cột không lệch
+  const width = (html) => (html.match(/<t[hd][ >]/g) || []).length;
+  assert.equal(width(text.match(/<thead>[^]*<\/thead>/)[0]), width(text.match(/<tr id="p2">[^]*?<\/tr>/)[0]));
+  assert.equal(width(text.match(/<thead>[^]*<\/thead>/)[0]), width(text.match(/<tfoot>[^]*<\/tfoot>/)[0]));
   assert.equal((await get('&from=2026-12-21&to=2026-12-21')).text.match(/<tr id="p/g).length, 1);
   assert.match((await get('&from=2026-12-24')).text, /Không có giao dịch trong khoảng/);
   assert.match((await get('&from=abc')).text, /Ngày không hợp lệ/);
@@ -106,10 +112,13 @@ test('/loi gửi kèm nút mở bảng', async (t) => {
   t.mock.method(require('./permissions'), 'isUserOperator', async () => true);
   t.mock.method(Group, 'findOne', async () => GROUP);
   t.mock.method(Transaction, 'countDocuments', async () => 1);
+  const saved = [];
+  t.mock.method(Group, 'updateOne', async (...x) => { saved.push(x); throw new Error('mất mạng'); });
   delete require.cache[require.resolve('../controllers/profitCommands')];
   const { handleProfitCommand } = require('../controllers/profitCommands');
   const sent = [];
   await handleProfitCommand({ sendMessage: async (...a) => sent.push(a) }, { chat: { id: Number(CHAT) }, from: { id: 1 }, text: '/loi 26500' });
+  assert.deepEqual([saved.length, saved[0][0].chatId, saved[0][1].$push.profitPrices.$each[0].price, saved[0][2].timestamps], [1, CHAT, 26500, false]);
   const button = sent[0][2].reply_markup.inline_keyboard[0][0];
   assert.match(button.text, /bảng lời/);
   const link = new URL(button.url);
@@ -124,6 +133,7 @@ test('/loi gửi kèm nút mở bảng', async (t) => {
 test('/loi <ID nhóm>: gửi luôn nút mở bảng, không cần giá', async (t) => {
   const asked = [];
   let allowed = true;
+  const write = t.mock.method(Group, 'updateOne', async () => {});
   t.mock.method(require('./permissions'), 'isUserOperator', async (...a) => { asked.push(a); return allowed; });
   // Phiên trống vẫn mở được bảng để xem phiên cũ
   t.mock.method(Group, 'findOne', async ({ chatId }) => (chatId === '-1009' ? null : { chatId }));
@@ -148,4 +158,23 @@ test('/loi <ID nhóm>: gửi luôn nút mở bảng, không cần giá', async (
   const denied = await run('/loi -1001234567890');
   assert.match(denied.text, /Chỉ operator/);
   assert.equal(denied.url, undefined);
+  assert.equal(write.mock.callCount(), 0, 'chỉ mở bảng hoặc giá sai thì không lưu giá');
+});
+
+test('giá đã gõ: theo phiên, rồi theo ngày, giá mới nhất thắng', () => {
+  const at = (when, price) => ({ price, at: new Date(when) });
+  const rows = (profitPrices, range) => buildProfitSessions(TXS, { ...GROUP, profitPrices }, range).map((r) => r.price);
+  assert.deepEqual(rows(undefined), [null, null]);
+  // Hai giá trong phiên cũ: lấy giá gõ sau; phiên mới không ăn theo
+  const two = [at('2026-12-20T05:00:00Z', 26100), at('2026-12-21T05:00:00Z', 26200)];
+  assert.deepEqual(rows(two), [null, 26200]);
+  // Xem riêng ngày 20 thì lấy giá gõ ngày 20
+  assert.deepEqual(rows(two, { from: '2026-12-20', to: '2026-12-20' }), [26100]);
+  // Xem ngày 20 nhưng phiên chỉ có giá gõ ngày 21
+  assert.deepEqual(rows([two[1]], { from: '2026-12-20', to: '2026-12-20' }), [26200]);
+  // Gõ sau 上课: thuộc phiên mới, phiên cũ có giao dịch cùng ngày mà chưa có giá thì lấy theo ngày
+  const sameDay = [...TXS.slice(0, 4), tx('clear', '2026-12-21T02:00:00Z'), tx('deposit', '2026-12-22T04:00:00Z', 1000000, 38)];
+  assert.deepEqual(buildProfitSessions(sameDay, { ...GROUP, profitPrices: [at('2026-12-21T03:00:00Z', 26300)] }).map((r) => r.price), [26300, 26300]);
+  // Dữ liệu hỏng bị bỏ qua
+  assert.deepEqual(rows([null, { price: 0, at: new Date() }, { price: 5 }]), [null, null]);
 });

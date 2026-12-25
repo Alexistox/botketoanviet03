@@ -559,7 +559,7 @@ Gửi biểu thức có biến: gia * 2 + 500k
 +[số tiền] hoặc +[số]*[phí%]/[tỷ giá] (vd +14000*12) — phí riêng giao dịch đó
 %[số tiền] (thanh toán) nếu sau số tiền có kí tự thì bot sẽ tính riêng theo số tiền vào từng thẻ.
 -[số tiền] hoặc -[số]*[phí%]/[tỷ giá] (vd -14000*12, mặc định /d2)
-/loi [giá usdt] - Tính lời từ lần 上课 gần nhất (vd /loi 26500). Chat riêng: /loi [ID nhóm] [giá usdt]. Nút dưới báo cáo mở bảng lời từng phiên, chọn được ngày. Chỉ mở bảng: /loi [ID nhóm]
+/loi [giá usdt] - Tính lời từ lần 上课 gần nhất (vd /loi 26500). Chat riêng: /loi [ID nhóm] [giá usdt]. Nút dưới báo cáo mở bảng lời từng phiên, chọn được ngày. Chỉ mở bảng: /loi [ID nhóm], mỗi phiên lấy giá đã gõ bằng /loi trong ngày đó
 
 *Broadcast / lịch gửi (Operator):*
 /g [mã] /glist /dg — quản lý tập nhóm
@@ -669,7 +669,7 @@ Phân quyền (tóm tắt):
 - /d2 off — tắt hiển thị phí rút và tỷ giá rút
 - /biusdt <USDT> — phí mỗi bút (tính cả lệnh + và lệnh -), ví dụ /biusdt 0.2; thêm ID nhóm nếu chat riêng; /biusdt off để tắt
 - /bivnd <VND> — phí mỗi bút (tính cả lệnh + và lệnh -) bằng VND, đổi sang USDT theo tỷ giá xuất /d2; /bivnd off để tắt
-- /loi <giá usdt> — tính lời từ lần 上课 gần nhất, ví dụ /loi 26500. Gõ trong nhóm thì cả nhóm đều thấy; muốn xem riêng thì chat với bot: /loi <ID nhóm> 26500. Chỉ mở bảng lời theo phiên: /loi <ID nhóm>
+- /loi <giá usdt> — tính lời từ lần 上课 gần nhất, ví dụ /loi 26500. Gõ trong nhóm thì cả nhóm đều thấy; muốn xem riêng thì chat với bot: /loi <ID nhóm> 26500. Chỉ mở bảng lời theo phiên: /loi <ID nhóm>. Bot nhớ giá đã gõ: phiên nào dùng giá gõ trong phiên hoặc ngày đó, gõ lại thì lấy giá mới nhất
 
 ━━━━━━━━━━━━━━━━━━
 4) Giao dịch (Operator)

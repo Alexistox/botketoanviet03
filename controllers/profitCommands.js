@@ -11,6 +11,21 @@ const USAGE = 'Cú pháp: /loi <giá USDT>. Ví dụ: /loi 26500 hoặc /loi -10
 /** Một tham số là ID nhóm chứ không phải giá: có dấu trừ, hoặc từ 9 chữ số liền (giá USDT không dài vậy). */
 const isGroupIdArg = (arg) => /^(-\d+|\d{9,})$/.test(arg);
 
+const MAX_SAVED_PRICES = 1000;
+
+/** Nhớ giá để bảng lời dùng lại. Lỗi lưu không chặn báo cáo; không đổi updatedAt vì sổ không đổi. */
+async function rememberPrice(chatId, price, userId) {
+  try {
+    await Group.updateOne(
+      { chatId },
+      { $push: { profitPrices: { $each: [{ price, at: new Date(), by: userId }], $slice: -MAX_SAVED_PRICES } } },
+      { timestamps: false }
+    );
+  } catch (error) {
+    console.error('Không lưu được giá /loi:', error.message);
+  }
+}
+
 const tableButton = (chatId, price) => ({
   inline_keyboard: [[{ text: '📊 Mở bảng lời theo phiên', url: buildProfitUrl(chatId, price) }]]
 });
@@ -20,7 +35,7 @@ function isProfitCommand(text) {
   return first.split('@')[0].toLowerCase() === '/loi';
 }
 
-/** /loi [ID nhóm] <giá USDT> — lời từ lần 上课 gần nhất; /loi <ID nhóm> — chỉ mở bảng lời. Chỉ đọc, không ghi DB. */
+/** /loi [ID nhóm] <giá USDT> — lời từ lần 上课 gần nhất; /loi <ID nhóm> — chỉ mở bảng lời. Không đổi sổ, chỉ nhớ lại giá đã gõ. */
 async function handleProfitCommand(bot, msg) {
   const replyChatId = msg.chat.id;
   const userId = msg.from && msg.from.id != null ? String(msg.from.id) : null;
@@ -65,11 +80,12 @@ async function handleProfitCommand(bot, msg) {
       return;
     }
     if (tableOnly) {
-      await bot.sendMessage(replyChatId, `Bảng lời nhóm ${targetChatId}. Nhập giá USDT ngay trên bảng. Link dùng được 24 giờ.`, {
+      await bot.sendMessage(replyChatId, `Bảng lời nhóm ${targetChatId}. Mỗi phiên lấy giá USDT đã gõ bằng /loi trong phiên hoặc trong ngày đó. Link dùng được 24 giờ.`, {
         reply_markup: tableButton(targetChatId, 0)
       });
       return;
     }
+    await rememberPrice(targetChatId, price, userId);
     if (!group.totalVNDPlus && !group.totalVNDMinus && !group.totalUSDTPlus && !group.totalUSDTMinus) {
       await bot.sendMessage(replyChatId, 'Chưa có giao dịch trong phiên này.');
       return;

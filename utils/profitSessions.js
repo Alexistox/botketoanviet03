@@ -1,5 +1,5 @@
 /** Số liệu từng phiên cho bảng lời. Chỉ đọc. */
-const { groupTransactionsBySession, summarizeSession, applyReportDateRange } = require('./reportHistory');
+const { groupTransactionsBySession, summarizeSession, applyReportDateRange, ledgerDateKey } = require('./reportHistory');
 const { readFee, hasWithdrawRate } = require('./perDepositFee');
 
 const MONEY = ['deposit', 'withdraw', 'payment'];
@@ -15,6 +15,18 @@ function feePerOrder(group) {
 }
 
 /**
+ * Giá đã gõ bằng /loi cho một phiên: giá mới nhất gõ trong phiên (ưu tiên trong khoảng ngày đang xem),
+ * không có thì giá mới nhất gõ cùng ngày với giao dịch của phiên, vd. gõ ngay sau 上课 mới.
+ * @returns {number|null}
+ */
+function assignedPrice(prices, { start, end, days, from, to }) {
+  const latest = (list) => (list.length ? list.reduce((a, b) => (b.at >= a.at ? b : a)).price : null);
+  const inSession = prices.filter((p) => (!start || p.at > start) && (!end || p.at <= end));
+  const inRange = inSession.filter((p) => (!from || p.day >= from) && (!to || p.day <= to));
+  return latest(inRange) ?? latest(inSession) ?? latest(prices.filter((p) => days.has(p.day)));
+}
+
+/**
  * @returns {Array<object>} phiên mới nhất trước; mỗi dòng có đủ trường cho calculateProfit
  */
 function buildProfitSessions(transactions, group, { from = '', to = '' } = {}) {
@@ -22,6 +34,9 @@ function buildProfitSessions(transactions, group, { from = '', to = '' } = {}) {
   const sizes = all.map((session) => session.txs.filter((tx) => MONEY.includes(tx.type)).length);
   const fee = feePerOrder(group);
   const ranged = Boolean(from || to);
+  const prices = (group.profitPrices || [])
+    .filter((p) => p && num(p.price) > 0 && p.at)
+    .map((p) => ({ price: num(p.price), at: new Date(p.at), day: ledgerDateKey(p.at) }));
 
   return applyReportDateRange(all, from, to)
     .map((session) => {
@@ -47,6 +62,13 @@ function buildProfitSessions(transactions, group, { from = '', to = '' } = {}) {
           row[key] = num(group[key]);
         });
       }
+      row.price = assignedPrice(prices, {
+        start: session.start,
+        end: current ? null : session.end,
+        days: new Set(money.map((tx) => ledgerDateKey(tx.timestamp))),
+        from,
+        to
+      });
       row.feeUsdt = fee.usdt * row.orders;
       return row;
     })
@@ -54,4 +76,4 @@ function buildProfitSessions(transactions, group, { from = '', to = '' } = {}) {
     .reverse();
 }
 
-module.exports = { buildProfitSessions, feePerOrder };
+module.exports = { buildProfitSessions, assignedPrice, feePerOrder };
