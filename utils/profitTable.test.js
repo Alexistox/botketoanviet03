@@ -120,3 +120,32 @@ test('/loi gửi kèm nút mở bảng', async (t) => {
   const profit = calculateProfit(row, 26500, { perDepositFeeTotalUsdt: row.feeUsdt }).profit;
   assert.match(sent[0][1], new RegExp(`Lỗ tổng</b>: <b>${(Math.round(profit * 100) / 100).toFixed(2).replace('.', '\\.')}`));
 });
+
+test('/loi <ID nhóm>: gửi luôn nút mở bảng, không cần giá', async (t) => {
+  const asked = [];
+  let allowed = true;
+  t.mock.method(require('./permissions'), 'isUserOperator', async (...a) => { asked.push(a); return allowed; });
+  // Phiên trống vẫn mở được bảng để xem phiên cũ
+  t.mock.method(Group, 'findOne', async ({ chatId }) => (chatId === '-1009' ? null : { chatId }));
+  delete require.cache[require.resolve('../controllers/profitCommands')];
+  const { handleProfitCommand } = require('../controllers/profitCommands');
+  const run = async (text, chat = 5) => {
+    const sent = [];
+    await handleProfitCommand({ sendMessage: async (...a) => sent.push(a) }, { chat: { id: chat }, from: { id: 5 }, text });
+    assert.equal(sent.length, 1);
+    return { text: sent[0][1], url: sent[0][2]?.reply_markup?.inline_keyboard[0][0].url };
+  };
+  for (const id of ['-1001234567890', '1234567890']) {
+    const link = new URL((await run(`/loi ${id}`)).url);
+    assert.equal(decodeURIComponent(link.pathname), '/loi/-1001234567890');
+    assert.equal(checkProfitLink('-1001234567890', link.searchParams.get('exp'), link.searchParams.get('sig')), 'ok');
+    assert.deepEqual(asked.at(-1), ['5', '-1001234567890']);
+  }
+  assert.match((await run('/loi -1009')).text, /Không có dữ liệu/);
+  assert.match((await run('/loi 26500')).text, /Chat riêng cần ghi ID nhóm/);
+  assert.match((await run('/loi abc', -1001)).text, /Giá USDT không hợp lệ/);
+  allowed = false;
+  const denied = await run('/loi -1001234567890');
+  assert.match(denied.text, /Chỉ operator/);
+  assert.equal(denied.url, undefined);
+});

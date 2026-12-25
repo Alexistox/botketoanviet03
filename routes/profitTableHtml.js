@@ -26,7 +26,7 @@ function clientMain(data, calculate) {
 
   function draw() {
     const common = parse($('price').value);
-    $('price').classList.toggle('sai', !common);
+    $('price').classList.toggle('sai', !common && Boolean($('price').value.trim()));
     const total = { received: 0, receivedUsdt: 0, withdrawn: 0, withdrawnUsdt: 0, feeUsdt: 0, payable: 0, profit: 0, profitVnd: 0 };
     let missing = 0;
     data.rows.forEach((row) => {
@@ -56,7 +56,7 @@ function clientMain(data, calculate) {
     }));
     const margin = document.querySelector('[data-t=margin]');
     if (margin) margin.textContent = total.received > 0 ? `${show((total.profitVnd / total.received) * 100)}%` : '—';
-    $('thieu').textContent = missing ? `${missing} phiên chưa có giá USDT hợp lệ nên chưa cộng vào tổng lời.` : '';
+    $('thieu').textContent = missing && !common && !$('price').value.trim() ? 'Nhập giá USDT chung để tính lời.' : missing ? `${missing} phiên chưa có giá USDT hợp lệ nên chưa cộng vào tổng lời.` : '';
     // Giữ giá đang nhập khi đổi khoảng ngày
     if (common) {
       $('gia').value = common;
@@ -134,7 +134,7 @@ ${num(row.orders)}${num(row.totalVNDPlus)}${num(row.totalUSDTPlus)}${num(row.tot
 <html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Bảng lời · ${e(displayName)}</title><style>${STYLE}</style></head><body><main>
 <h1>Bảng lời theo phiên</h1><p class="sub">${e(displayName)}</p>
-<div class="bar"><label>Giá USDT chung<input id="price" inputmode="decimal" autocomplete="off" value="${attr(price.toLocaleString('en-US', { maximumFractionDigits: 6 }))}"></label><button type="button" id="xoa">Dùng giá chung cho mọi phiên</button></div>
+<div class="bar"><label>Giá USDT chung<input id="price" inputmode="decimal" autocomplete="off" placeholder="26,500" value="${price > 0 ? attr(price.toLocaleString('en-US', { maximumFractionDigits: 6 })) : ''}"${price > 0 ? '' : ' autofocus'}></label><button type="button" id="xoa">Dùng giá chung cho mọi phiên</button></div>
 <div class="bar">${presets().map(([label, f, t]) => `<a data-range href="${link(f, t)}"${f === from && t === to ? ' aria-current="true"' : ''}>${label}</a>`).join('')}</div>
 <form class="bar" method="get"><input type="hidden" name="price" id="gia" value="${attr(price)}"><input type="hidden" name="exp" value="${attr(exp)}"><input type="hidden" name="sig" value="${attr(sig)}">
 <label>Từ ngày<input type="date" name="from" value="${attr(from)}"></label><label>Đến ngày<input type="date" name="to" value="${attr(to)}"></label><button class="main">Xem</button></form>
